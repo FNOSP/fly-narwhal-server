@@ -733,6 +733,7 @@ export default {
         close: 'Close',
         copy: 'Copy',
         copied: 'Copied',
+        copyFailed: 'Copy failed — select the code and copy it manually.',
     },
 
     admin: {

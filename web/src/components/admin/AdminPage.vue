@@ -133,13 +133,42 @@ async function submitCreate() {
 }
 
 async function copyOnce() {
-    try {
-        await navigator.clipboard.writeText(onceCode.value)
-        onceCopied.value = true
-        setTimeout(() => (onceCopied.value = false), 1200)
-    } catch (e) {
-        onceCopied.value = false
+    if (onceCopied.value) return
+    // HTTP deployments on a LAN have no secure context, so navigator.clipboard
+    // is absent; fall back to the legacy selection copy path instead of
+    // silently failing.
+    if (navigator.clipboard && window.isSecureContext) {
+        try {
+            await navigator.clipboard.writeText(onceCode.value)
+            onceCopied.value = true
+            return
+        } catch (e) {
+            // fall through to the legacy path
+        }
     }
+    if (legacyCopy(onceCode.value)) {
+        onceCopied.value = true
+    } else {
+        onceCopied.value = false
+        actionError.value = t.value.admin.copyFailed
+    }
+}
+
+function legacyCopy(text) {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.cssText = 'position:fixed;top:-1000px;left:-1000px;opacity:0'
+    document.body.appendChild(area)
+    area.select()
+    let ok = false
+    try {
+        ok = document.execCommand('copy')
+    } catch (e) {
+        ok = false
+    }
+    document.body.removeChild(area)
+    return ok
 }
 
 function closeOnce() {

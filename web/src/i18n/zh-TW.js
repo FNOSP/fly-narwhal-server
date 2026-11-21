@@ -736,6 +736,7 @@ export default {
         close: '關閉',
         copy: '複製',
         copied: '已複製',
+        copyFailed: '複製失敗，請手動選取授權碼複製。',
     },
 
     admin: {
