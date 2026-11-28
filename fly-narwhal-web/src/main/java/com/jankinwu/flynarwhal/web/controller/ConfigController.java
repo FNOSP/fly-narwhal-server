@@ -2,8 +2,11 @@ package com.jankinwu.flynarwhal.web.controller;
 
 import com.jankinwu.flynarwhal.core.dto.response.Result;
 import com.jankinwu.flynarwhal.web.config.BuildVersionConfiguration;
+import com.jankinwu.flynarwhal.web.security.FnAuthInterceptor;
 import com.jankinwu.flynarwhal.web.service.ConfigService;
 import com.jankinwu.flynarwhal.web.service.FnAuthConfigService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -51,7 +54,12 @@ public class ConfigController {
 //    }
 
     @GetMapping("/version")
-    public Result<String> getDbVersion() {
+    public Result<String> getDbVersion(HttpServletRequest request, HttpServletResponse response) {
+        // The version probe stays reachable while legacy authorization is disabled
+        // so clients can read this status from the header and react to it.
+        boolean legacyDisabled = Boolean.TRUE.equals(request.getAttribute(FnAuthInterceptor.LEGACY_DISABLED_ATTR));
+        response.setHeader(FnAuthInterceptor.AUTH_STATUS_HEADER,
+                legacyDisabled ? FnAuthInterceptor.AUTH_STATUS_LEGACY_DISABLED : FnAuthInterceptor.AUTH_STATUS_OK);
         try {
             String version = configService.getDatabaseVersion();
             if (BuildVersionConfiguration.IS_FN_APP) {

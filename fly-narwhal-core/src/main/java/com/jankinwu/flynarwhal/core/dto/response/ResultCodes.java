@@ -30,6 +30,9 @@ public final class ResultCodes {
     /** Release builds require a valid white-box build proof (Fnwb header); missing or invalid. */
     public static final int CODE_BUILD_REQUIRED = 4108;
 
+    /** Legacy authorization is disabled server-side; the client must obtain a new per-client code. */
+    public static final int CODE_LEGACY_DISABLED = 4109;
+
     private ResultCodes() {
     }
 }
