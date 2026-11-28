@@ -778,6 +778,8 @@ export default {
         disableConfirm: 'Disable code "{name}"? Clients using it lose access immediately; re-enabling lets the same client connect again.',
         makeReadOnly: 'Make read-only',
         makeReadWrite: 'Make read/write',
+        scopeReadOnlyConfirm: 'Make code "{name}" read-only? Takes effect on the server immediately: the client can still play and browse, but can no longer edit server-side configuration (skip detection, danmu sources, thumbnail scans). Write requests are rejected and logged as access events, and the client hides those settings once it refreshes its code status.',
+        scopeReadWriteConfirm: 'Make code "{name}" read/write? Takes effect on the server immediately: the client regains permission to edit server-side configuration (skip detection, danmu sources, thumbnail scans), and shows those settings again once it refreshes its code status.',
         delete: 'Delete',
         deleteConfirm: 'Delete code "{name}"? Clients using it lose access immediately and this cannot be undone.',
         cancel: 'Cancel',

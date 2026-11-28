@@ -37,6 +37,9 @@ const deleteTarget = ref(null)
 // Status confirmation: only disabling asks, since re-enabling restores access.
 const statusTarget = ref(null)
 
+// Scope confirmation: every switch asks, since it changes what the client may do.
+const scopeTarget = ref(null)
+
 const expiryOptions = computed(() => [
     { value: '7', label: t.value.admin.expiry7 },
     { value: '30', label: t.value.admin.expiry30 },
@@ -279,7 +282,7 @@ const toggleLegacy = () => run(async () => {
                                         <button type="button" @click="code.status === 'DISABLED' ? run(() => api.setStatus(code.id, true)) : (statusTarget = code)">
                                             {{ code.status === 'DISABLED' ? t.admin.enable : t.admin.disable }}
                                         </button>
-                                        <button type="button" @click="run(() => api.setScope(code.id, code.scope === 'READ_ONLY' ? 'READ_WRITE' : 'READ_ONLY'))">
+                                        <button type="button" @click="scopeTarget = code">
                                             {{ code.scope === 'READ_ONLY' ? t.admin.makeReadWrite : t.admin.makeReadOnly }}
                                         </button>
                                         <button type="button" class="adpage__danger" @click="deleteTarget = code">{{ t.admin.delete }}</button>
@@ -412,6 +415,33 @@ const toggleLegacy = () => run(async () => {
                                 <button class="btn adpage__danger-btn" type="button"
                                     @click="run(() => api.setStatus(statusTarget.id, false)).then(() => { statusTarget = null })">
                                     {{ t.admin.disable }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </Transition>
+        </Teleport>
+
+        <!-- Scope confirmation -->
+        <Teleport to="body">
+            <Transition name="modal">
+                <div v-if="scopeTarget" class="overlay" @click.self="scopeTarget = null">
+                    <div class="modal" role="dialog" aria-modal="true">
+                        <header class="modal__head">
+                            <h2 class="modal__title">
+                                {{ scopeTarget.scope === 'READ_ONLY' ? t.admin.makeReadWrite : t.admin.makeReadOnly }}
+                            </h2>
+                        </header>
+                        <div class="modal__body">
+                            <p class="modal__desc">
+                                {{ (scopeTarget.scope === 'READ_ONLY' ? t.admin.scopeReadWriteConfirm : t.admin.scopeReadOnlyConfirm).replace('{name}', scopeTarget.name) }}
+                            </p>
+                            <div class="adpage__form-actions">
+                                <button class="btn" type="button" @click="scopeTarget = null">{{ t.admin.cancel }}</button>
+                                <button class="btn" :class="scopeTarget.scope === 'READ_ONLY' ? 'btn-primary' : 'adpage__danger-btn'" type="button"
+                                    @click="run(() => api.setScope(scopeTarget.id, scopeTarget.scope === 'READ_ONLY' ? 'READ_WRITE' : 'READ_ONLY')).then(() => { scopeTarget = null })">
+                                    {{ scopeTarget.scope === 'READ_ONLY' ? t.admin.makeReadWrite : t.admin.makeReadOnly }}
                                 </button>
                             </div>
                         </div>
