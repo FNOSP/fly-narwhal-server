@@ -66,7 +66,7 @@ class DanmuAppServiceMatchTest {
     @Test
     void looseModeKeepsContainsBehavior() {
         DanmuAppService svc = defaultService();
-        assertTrue(svc.titleMatches("古惑仔3之只手遮天", "遮天"));
+        assertFalse(svc.titleMatches("古惑仔3之只手遮天", "遮天"), "a title buried in another work is not that work");
         assertTrue(svc.titleMatches("遮天 第一季", "遮天"));
         assertFalse(svc.titleMatches("某其他剧", "遮天"));
     }

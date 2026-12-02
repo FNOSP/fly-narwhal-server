@@ -10,6 +10,7 @@ import com.jankinwu.flynarwhal.core.danmu.repository.DandanAccount;
 import com.jankinwu.flynarwhal.core.danmu.repository.DanmuSourceConfigProvider;
 import com.jankinwu.flynarwhal.core.danmu.repository.DanmuUrlRepository;
 import com.jankinwu.flynarwhal.core.danmu.util.EpisodeTitleParser;
+import com.jankinwu.flynarwhal.core.danmu.util.TitleNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.brotli.dec.BrotliInputStream;
@@ -938,64 +939,148 @@ public class DanmuAppService {
             }
 
             String expectedSeason = (tvNum == null || tvNum.isEmpty()) ? "一" : tvNum;
-            for (JsonNode item : rows) {
-                JsonNode playlinks = item.path("playlinks");
-                if (!playlinks.isObject() || playlinks.isEmpty()) continue;
 
-                String title = item.path("titleTxt").asText("");
-                String extracted = extractSeasonFromTitle(title, name);
-                String catIdStr = item.path("cat_id").asText("0");
-                int catId;
-                try {
-                    catId = Integer.parseInt(catIdStr);
-                } catch (Exception ignored) {
-                    catId = 0;
-                }
-
-                boolean seasonMatch = Objects.equals(extracted, expectedSeason);
-                boolean typeMatch = (season && catId >= 2) || (!season && catId < 2);
-                if (titleMatches(title, name) && seasonMatch && typeMatch) {
-                    List<String> urls = new ArrayList<>();
-                    playlinks.fields().forEachRemaining(e -> {
-                        String v = sanitizeUrlValue(e.getValue().asText());
-                        if (v != null) urls.add(v);
-                    });
-                    if (!urls.isEmpty()) return urls;
-                }
-            }
-
+            // Remakes and same-name works share a title, and the first row is
+            // often a dead copy while the real work sits lower down. Every row
+            // that names the work is collected, ranked by how many platforms
+            // still resolve to a playable page, and the best one wins.
+            List<JsonNode> candidates = new ArrayList<>();
             for (JsonNode item : rows) {
                 JsonNode playlinks = item.path("playlinks");
                 if (!playlinks.isObject() || playlinks.isEmpty()) continue;
                 String title = item.path("titleTxt").asText("");
                 if (!titleMatches(title, name)) continue;
-                List<String> urls = new ArrayList<>();
-                playlinks.fields().forEachRemaining(e -> {
-                    String v = sanitizeUrlValue(e.getValue().asText());
-                    if (v != null) urls.add(v);
-                });
-                if (!urls.isEmpty()) return urls;
+                String extracted = extractSeasonFromTitle(title, name);
+                int catId;
+                try {
+                    catId = Integer.parseInt(item.path("cat_id").asText("0"));
+                } catch (Exception ignored) {
+                    catId = 0;
+                }
+                boolean seasonMatch = Objects.equals(extracted, expectedSeason);
+                boolean typeMatch = (season && catId >= 2) || (!season && catId < 2);
+                if (seasonMatch && typeMatch) {
+                    candidates.add(item);
+                }
+            }
+            if (candidates.isEmpty()) {
+                // Same work under another season or type: accept it rather than
+                // answering nothing, but only after the exact rows were weighed.
+                for (JsonNode item : rows) {
+                    JsonNode playlinks = item.path("playlinks");
+                    if (!playlinks.isObject() || playlinks.isEmpty()) continue;
+                    if (titleMatches(item.path("titleTxt").asText(""), name)) {
+                        candidates.add(item);
+                    }
+                }
+            }
+            List<String> best = pickRichestPlaylinks(candidates);
+            if (!best.isEmpty()) {
+                return best;
             }
 
             // Last resort: take the first row with any playlinks. Exactly the
             // mismatch strict mode exists to prevent, so it is disabled there.
             if (!matchProperties.isStrictTitle()) {
-                for (JsonNode item : rows) {
-                    JsonNode playlinks = item.path("playlinks");
-                    if (!playlinks.isObject() || playlinks.isEmpty()) continue;
-                    List<String> urls = new ArrayList<>();
-                    playlinks.fields().forEachRemaining(e -> {
-                        String v = sanitizeUrlValue(e.getValue().asText());
-                        if (v != null) urls.add(v);
-                    });
-                    if (!urls.isEmpty()) return urls;
-                }
+                List<JsonNode> anyRow = new ArrayList<>();
+                rows.forEach(anyRow::add);
+                return pickRichestPlaylinks(anyRow);
             }
             return Collections.emptyList();
         } catch (Exception e) {
             log.warn("360 search failed, title={} seasonNumber={} season={} err={}", name, tvNum, season, String.valueOf(e));
             return Collections.emptyList();
         }
+    }
+
+    /**
+     * Best playable URLs among 360 candidate rows. Rows carry one link per
+     * platform; a row whose direct per-episode links are present outranks a
+     * row that only names a cover page, because the cover page has to be
+     * expanded and 360's cover pages often resolve to nothing. Ties go to the
+     * row with the most platforms.
+     */
+    private List<String> pickRichestPlaylinks(List<JsonNode> candidates) {
+        // Every candidate contributes, best row first. One platform's page can
+        // be dead while the next row's still answers (an old 爱奇艺 link next to
+        // a working 优酷 one), and the caller expands and merges all of them, so
+        // a single pick would throw away the working source.
+        record Ranked(int score, List<String> urls) { }
+        List<Ranked> ranked = new ArrayList<>();
+        for (JsonNode item : candidates) {
+            List<String> urls = new ArrayList<>();
+            int score = 0;
+            JsonNode playlinks = item.path("playlinks");
+            if (playlinks.isObject()) {
+                for (JsonNode link : playlinks) {
+                    String v = sanitizeUrlValue(link.asText());
+                    if (v != null) {
+                        urls.add(v);
+                        score += 2;
+                    }
+                }
+            }
+            List<String> episodeUrls = directEpisodeUrls(item);
+            if (!episodeUrls.isEmpty()) {
+                urls.addAll(episodeUrls);
+                score += episodeUrls.size() + 10;
+            }
+            if (!urls.isEmpty()) {
+                ranked.add(new Ranked(score, urls));
+            }
+        }
+        ranked.sort((a, b) -> Integer.compare(b.score, a.score));
+        List<String> out = new ArrayList<>();
+        for (Ranked r : ranked) {
+            out.addAll(r.urls());
+        }
+        return out;
+    }
+
+    /**
+     * Per-episode pages a 360 row already carries: {@code seriesPlaylinks} is a
+     * list of episode links, and {@code playlinks_year} groups the same links
+     * by year. Using them skips cover-page expansion entirely.
+     */
+    private List<String> directEpisodeUrls(JsonNode item) {
+        List<String> urls = new ArrayList<>();
+        JsonNode series = item.path("seriesPlaylinks");
+        if (!series.isArray()) {
+            series = item.path("series_playlinks");
+        }
+        if (series.isArray()) {
+            for (JsonNode ep : series) {
+                String v = sanitizeUrlValue(ep.isTextual() ? ep.asText() : ep.path("url").asText(""));
+                if (v != null) urls.add(v);
+            }
+        }
+        return urls;
+    }
+
+    /**
+     * Target id of the subject whose vendors resolve to the most playable
+     * pages; empty when none does. Each candidate costs one detail request, so
+     * the walk stops as soon as one yields a full set.
+     */
+    private String richestSubjectTargetId(List<JsonNode> subjects) {
+        String bestId = "";
+        int bestCount = 0;
+        for (JsonNode item : subjects) {
+            String id = item.path("target_id").asText("");
+            JsonNode vendors = item.path("target").path("vendors");
+            int listed = vendors.isArray() ? vendors.size() : 0;
+            if (id.isEmpty() || listed == 0) continue;
+            if (listed > bestCount) {
+                bestCount = listed;
+                bestId = id;
+            }
+        }
+        if (!bestId.isEmpty()) return bestId;
+        for (JsonNode item : subjects) {
+            String id = item.path("target_id").asText("");
+            if (!id.isEmpty()) return id;
+        }
+        return "";
     }
 
     private List<String> searchByDouban(String name, String tvNum, boolean season) {
@@ -1014,24 +1099,32 @@ public class DanmuAppService {
                 return Collections.emptyList();
             }
 
-            String targetId = null;
             String expectedSeason = (tvNum == null || tvNum.isEmpty()) ? "一" : tvNum;
+            // Collect every subject that names the work (exact season first),
+            // then keep the one with the most vendors: the first hit of a
+            // same-name or remake search is often an entry whose links are dead.
+            List<JsonNode> exact = new ArrayList<>();
+            List<JsonNode> loose = new ArrayList<>();
             for (JsonNode item : items) {
                 if (!"subject".equals(item.path("layout").asText())) continue;
                 JsonNode target = item.path("target");
                 if (!target.path("has_linewatch").asBoolean(false)) continue;
-
                 String t = target.path("title").asText("");
-                String extracted = extractSeasonFromTitle(t, name);
-                boolean seasonMatch = Objects.equals(extracted, expectedSeason);
-                if (titleMatches(t, name) && seasonMatch) {
-                    targetId = item.path("target_id").asText(null);
-                    if (targetId != null && !targetId.isEmpty()) break;
+                if (!titleMatches(t, name)) continue;
+                if (Objects.equals(extractSeasonFromTitle(t, name), expectedSeason)) {
+                    exact.add(item);
+                } else {
+                    loose.add(item);
                 }
             }
-
-            if (targetId == null || targetId.isEmpty()) return Collections.emptyList();
-            return fetchVendorsByDoubanId(targetId);
+            for (List<JsonNode> group : List.of(exact, loose)) {
+                String targetId = richestSubjectTargetId(group);
+                if (!targetId.isEmpty()) {
+                    List<String> vendors = fetchVendorsByDoubanId(targetId);
+                    if (!vendors.isEmpty()) return vendors;
+                }
+            }
+            return Collections.emptyList();
         } catch (Exception e) {
             log.warn("Douban search failed, title={} seasonNumber={} season={} err={}", name, tvNum, season, String.valueOf(e));
             return Collections.emptyList();
@@ -1401,19 +1494,20 @@ public class DanmuAppService {
     }
 
     /**
-     * Candidate-title check shared by the Douban and 360 selection loops. Loose
-     * mode keeps the historical contains-behavior; strict mode requires the
-     * query token to be a prefix, so searching 遮天 no longer lands on
-     * 古惑仔3之只手遮天.
+     * Candidate-title check shared by the Douban, 360 and dandan selection loops.
+     * Comparisons run on {@link TitleNormalizer} keys, so a trailing year, a
+     * subtitle, full-width punctuation or traditional characters no longer
+     * reject the same work. Strict mode keeps the historical prefix rule, so
+     * searching 遮天 still cannot land on 古惑仔3之只手遮天.
      */
     boolean titleMatches(String candidateTitle, String queryName) {
         if (candidateTitle == null || queryName == null) return false;
         String token = queryName.split(" ")[0];
         if (token.isEmpty()) return false;
         if (matchProperties.isStrictTitle()) {
-            return candidateTitle.equals(token) || candidateTitle.startsWith(token);
+            return TitleNormalizer.matchKey(candidateTitle).startsWith(TitleNormalizer.matchKey(token));
         }
-        return candidateTitle.contains(token);
+        return TitleNormalizer.sameWork(candidateTitle, queryName);
     }
 
     private String normalizeSeasonNumber(String seasonNumber) {

@@ -174,7 +174,13 @@ public class IqiyiDanmuFetcher extends AbstractDanmuFetcher {
         // v_<linkId>.html pages carry only a link id; decode it to a tvId, then look the album up.
         Matcher linkMatcher = Pattern.compile("v_([0-9a-z]+)\\.html").matcher(url);
         if (linkMatcher.find()) {
-            String albumId = fetchAlbumIdByTvId(linkIdToTvId(linkMatcher.group(1)));
+            String linkId = linkMatcher.group(1);
+            String tvId = decodeTvId(linkId);
+            if (tvId != null) {
+                String albumId = fetchAlbumIdByTvId(tvId);
+                if (albumId != null) return albumId;
+            }
+            String albumId = fetchAlbumIdByTvId(linkIdToTvId(linkId));
             if (albumId != null) return albumId;
         }
         // Fall back to scraping the album id straight out of the page.
@@ -185,6 +191,41 @@ public class IqiyiDanmuFetcher extends AbstractDanmuFetcher {
             albumId = firstMatch(html, "albumId\\s*[:=]\\s*\"?(\\d+)\"?");
         }
         return albumId;
+    }
+
+    /**
+     * Official link-id → tvId decode. Newer pages (v_<random>) carry ids the
+     * XOR derivation cannot map, and it answers for both shapes, so it is tried
+     * first; the XOR math stays as the offline fallback.
+     */
+    /** Video length in seconds from the open video-info endpoint, 0 when unknown. */
+    private int fetchDurationSeconds(String tvId) {
+        try {
+            String json = restTemplate.getForObject(
+                    URI.create("https://pcw-api.iqiyi.com/video/video/baseinfo/" + tvId), String.class);
+            if (json == null || json.isBlank()) return 0;
+            JsonNode data = objectMapper.readTree(json).path("data");
+            return data.path("durationSec").asInt(0);
+        } catch (Exception e) {
+            log.debug("Iqiyi baseinfo failed for tvId={}: {}", tvId, String.valueOf(e));
+            return 0;
+        }
+    }
+
+    private String decodeTvId(String linkId) {
+        try {
+            String json = restTemplate.getForObject(
+                    URI.create("https://pcw-api.iq.com/api/decode/" + linkId
+                            + "?platformId=3&modeCode=intl&langCode=sg"), String.class);
+            if (json == null || json.isBlank()) return null;
+            JsonNode root = objectMapper.readTree(json);
+            if (!"0".equals(root.path("code").asText())) return null;
+            String tvId = root.path("data").asText("");
+            return tvId.isEmpty() ? null : tvId;
+        } catch (Exception e) {
+            log.debug("Iqiyi decode failed for linkId={}: {}", linkId, String.valueOf(e));
+            return null;
+        }
     }
 
     private String linkIdToTvId(String linkId) {
@@ -284,8 +325,24 @@ public class IqiyiDanmuFetcher extends AbstractDanmuFetcher {
             }
 
             if (tvId == null) {
+                // Older episode pages render no tvId; the link id still names the
+                // video, so decode it the same way the album lookup does.
+                Matcher linkMatcher = Pattern.compile("v_([0-9a-z]+)\\.html").matcher(url);
+                if (linkMatcher.find()) {
+                    tvId = decodeTvId(linkMatcher.group(1));
+                    if (tvId == null) {
+                        tvId = linkIdToTvId(linkMatcher.group(1));
+                    }
+                }
+            }
+
+            if (tvId == null) {
                 log.error("Failed to find tvId for Iqiyi url: {}", url);
                 return new ArrayList<>();
+            }
+
+            if (duration == 0) {
+                duration = fetchDurationSeconds(tvId);
             }
 
             int stepLength = 60;
