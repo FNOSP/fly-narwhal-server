@@ -515,6 +515,7 @@ public class DanmuAppService {
         boolean wholeWork = episodeNumber != null && episodeNumber == 0;
 
         urlDict = danmuService.getEpisodeUrl(platformUrlList);
+        urlDict = dropSpecialEpisodes(urlDict);
 
         // episodeNumber == 0 means the client is addressing the work as a whole (a
         // movie has no episode ordinal), not a numbered episode. Matching the "0" key
@@ -990,6 +991,96 @@ public class DanmuAppService {
         } catch (Exception e) {
             log.warn("360 search failed, title={} seasonNumber={} season={} err={}", name, tvNum, season, String.valueOf(e));
             return Collections.emptyList();
+        }
+    }
+
+    /**
+     * Drops previews, recaps, trailers and other non-episode entries from an
+     * expanded episode map.
+     *
+     * <p>Variety shows and long dramas list those alongside the episodes, and
+     * they carry ordinals too, so an episode request can land on a teaser's
+     * video and play its barrage. Entries whose key names no ordinal are kept:
+     * a movie's title key or a 咪咕 title key still identifies the work.
+     * Numbered episodes that survive are renumbered from 1 in their original
+     * order, so a filtered list still matches what the client asks for.
+     */
+    Map<String, List<String>> dropSpecialEpisodes(Map<String, List<String>> urlDict) {
+        if (urlDict == null || urlDict.isEmpty()) return urlDict;
+        List<String> patterns = matchProperties.getEpisodeTitleFilter();
+        if (patterns.isEmpty()) return urlDict;
+
+        List<Pattern> regexes = new ArrayList<>();
+        for (String raw : patterns) {
+            try {
+                regexes.add(Pattern.compile(raw, Pattern.CASE_INSENSITIVE));
+            } catch (Exception e) {
+                log.warn("Invalid danmu.match.episode-title-filter regex skipped: {} ({})", raw, String.valueOf(e));
+            }
+        }
+        if (regexes.isEmpty()) return urlDict;
+
+        List<Map.Entry<String, List<String>>> numbered = new ArrayList<>();
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        boolean dropped = false;
+        for (Map.Entry<String, List<String>> entry : urlDict.entrySet()) {
+            String key = entry.getKey();
+            Integer ordinal = episodeOrdinalOf(key);
+            boolean special = isSpecialEpisode(key, regexes);
+            if (ordinal == null) {
+                // A key with no ordinal is either a work title or an extra
+                // ("花絮特辑"). Only an extra is dropped; a title is the work.
+                if (!special) {
+                    out.put(key, entry.getValue());
+                } else {
+                    dropped = true;
+                }
+                continue;
+            }
+            if (special) {
+                dropped = true;
+                log.info("Dropped non-episode entry from danmu map: {}", key);
+                continue;
+            }
+            numbered.add(entry);
+        }
+        if (!dropped) return urlDict;
+
+        // Renumber what is left so ordinals stay 1..N without gaps.
+        numbered.sort(Comparator.comparingInt(e -> episodeOrdinalOf(e.getKey())));
+        int ordinal = 0;
+        for (Map.Entry<String, List<String>> entry : numbered) {
+            ordinal++;
+            out.put(String.valueOf(ordinal), entry.getValue());
+        }
+        log.info("Episode title filter left {} of {} entries", ordinal, urlDict.size());
+        return out;
+    }
+
+    /**
+     * Whether an entry is an extra rather than an episode. A numbered entry is
+     * judged on the part of its title that is not the number, so "第1集 回顾"
+     * and "第2集" stay real while "第1集 预告" does not.
+     */
+    private boolean isSpecialEpisode(String key, List<Pattern> regexes) {
+        String subject = key.replaceAll("\\s*第\\s*[0-9零一二三四五六七八九十百]+\\s*[集话期]", " ");
+        subject = subject.replaceAll("^\\s*\\d+\\s*", " ");
+        for (Pattern regex : regexes) {
+            if (regex.matcher(subject).find()) return true;
+        }
+        return false;
+    }
+
+    /** Ordinal an episode key names, null when the key is a title rather than a number. */
+    private Integer episodeOrdinalOf(String key) {
+        int parsed = EpisodeTitleParser.extractEpisodeNumber(key);
+        if (parsed > 0) return parsed;
+        String digits = normalizeEpisodeNumberKey(key);
+        if (digits == null) return null;
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

@@ -5,6 +5,8 @@ import com.jankinwu.flynarwhal.core.danmu.fetcher.DanmuFetcher;
 import com.jankinwu.flynarwhal.core.danmu.model.DanmuModel;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -138,5 +140,54 @@ class DanmuAppServiceEpisodeKeyTest {
         m.setAccessible(true);
         assertEquals("", m.invoke(svc, "youku://play?source=00003036"));
         assertEquals("", m.invoke(svc, "bilibili://pgc/other/1"));
+    }
+
+    @Test
+    void specialEpisodesAreDroppedAndTheRestRenumbered() {
+        Map<String, List<String>> map = new LinkedHashMap<>();
+        map.put("预告：第一集抢先看", List.of("stub://trailer"));
+        map.put("第1集", List.of("stub://e1"));
+        map.put("花絮特辑", List.of("stub://bts"));
+        map.put("第2集", List.of("stub://e2"));
+        map.put("第3集", List.of("stub://e3"));
+
+        Map<String, List<String>> out = service().dropSpecialEpisodes(map);
+
+        assertEquals(List.of("1", "2", "3"), new ArrayList<>(out.keySet()));
+        assertEquals(List.of("stub://e1"), out.get("1"));
+        assertEquals(List.of("stub://e3"), out.get("3"));
+    }
+
+    @Test
+    void plainNumberedEpisodesSurviveARenumber() {
+        Map<String, List<String>> map = new LinkedHashMap<>();
+        map.put("预告", List.of("stub://trailer"));
+        map.put("第1集", List.of("stub://e1"));
+        map.put("第2集", List.of("stub://e2"));
+
+        Map<String, List<String>> out = service().dropSpecialEpisodes(map);
+        assertEquals(List.of("1", "2"), new ArrayList<>(out.keySet()));
+        assertEquals(List.of("stub://e1"), out.get("1"));
+        assertEquals(List.of("stub://e2"), out.get("2"));
+    }
+
+    @Test
+    void numberedEntryWhoseTitleContainsAnExtraWordIsDropped() {
+        Map<String, List<String>> map = new LinkedHashMap<>();
+        map.put("第1集", List.of("stub://e1"));
+        map.put("第1集 预告", List.of("stub://trailer"));
+
+        // The extra shares the ordinal with the real episode, so it must go;
+        // otherwise it can be served for that episode's request.
+        Map<String, List<String>> out = service().dropSpecialEpisodes(map);
+        assertEquals(List.of("1"), new ArrayList<>(out.keySet()));
+        assertEquals(List.of("stub://e1"), out.get("1"));
+    }
+
+    @Test
+    void titleOnlyEntriesAreKept() {
+        Map<String, List<String>> map = new LinkedHashMap<>();
+        map.put("奔跑吧，医生", List.of("stub://movie"));
+        assertEquals(map, service().dropSpecialEpisodes(map));
     }
 }

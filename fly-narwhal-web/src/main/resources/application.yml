@@ -135,6 +135,10 @@ danmu:
     # Each answers with that platform's episode-1 page, which the platform
     # fetcher then expands into the season.
     title-search-sources: ${DANMU_MATCH_TITLE_SEARCH_SOURCES:migu}
+    # Regexes marking an episode-list entry as a preview/extra rather than a
+    # real episode, "|"-separated; matching entries are dropped before the
+    # client's episode number is resolved against them. Empty disables.
+    episode-title-filter: ${DANMU_MATCH_EPISODE_TITLE_FILTER:#{null}}
   source:
     # Last-resort third-party danmu server with the dandanplay-compatible
     # "?url=<play page>&ac=dm" contract (e.g. https://api.danmu.icu), queried
