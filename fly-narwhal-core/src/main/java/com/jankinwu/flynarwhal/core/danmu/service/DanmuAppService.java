@@ -1396,6 +1396,36 @@ public class DanmuAppService {
             }
             return "";
         }
+        // A work whose only vendors are these platforms lost every source
+        // before, because their links are custom schemes no fetcher accepts.
+        // Each is rewritten into the platform's own web page.
+        if ("youku".equalsIgnoreCase(scheme)) {
+            String showId = firstQuery(query, "showid");
+            if (showId != null) {
+                // The show page's own id lets YoukuDanmuFetcher list the season
+                // without first resolving a single episode video.
+                return "https://v.youku.com/v_show/id_show.html?showId=" + showId;
+            }
+            return "";
+        }
+        if ("bilibili".equalsIgnoreCase(scheme)) {
+            // bilibili://pgc/season/<season_id> and bilibili://pgc/season/ep/<ep_id>
+            Matcher seasonMatcher = Pattern.compile("pgc/season/(?:ep/)?(\\d+)").matcher(uri);
+            if (seasonMatcher.find()) {
+                return "https://www.bilibili.com/bangumi/play/ss" + seasonMatcher.group(1);
+            }
+            return "";
+        }
+        if ("miguvideo".equalsIgnoreCase(scheme)) {
+            // The mini-program action payload is a URL-encoded JSON document
+            // whose params carry the content id.
+            String decoded = URLDecoder.decode(uri, StandardCharsets.UTF_8);
+            String contentId = regexGroup(decoded, "\"contentID\"\\s*:\\s*\"?(\\d+)\"?");
+            if (contentId != null) {
+                return String.format(MIGU_CONTENT_INFO_URL, contentId);
+            }
+            return "";
+        }
         if ("iqiyi".equalsIgnoreCase(scheme)) {
             String tvid = firstQuery(query, "tvid");
             if (tvid != null) {
@@ -1486,6 +1516,12 @@ public class DanmuAppService {
      * embedded path as well as its own query, stopping the value at the next
      * separator so the outer query keeps parsing.
      */
+    /** First capture group of {@code regex} in {@code text}, null when absent. */
+    private static String regexGroup(String text, String regex) {
+        Matcher m = Pattern.compile(regex).matcher(text);
+        return m.find() ? m.group(1) : null;
+    }
+
     private String firstPathQuery(String uri, String key) {
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("[?&]" + java.util.regex.Pattern.quote(key) + "=([^&\\s]+)")

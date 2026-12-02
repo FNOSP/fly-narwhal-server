@@ -107,4 +107,36 @@ class DanmuAppServiceEpisodeKeyTest {
         String uri = "douban://douban.com/goToWXMiniProgram?path=preload_play/play/index?cid=mzc00200ijxhwb5&vid=d4100tqdlxj&type=0&id=gh_fce17bb0518f&ptag=douban";
         assertEquals("https://v.qq.com/x/cover/mzc00200ijxhwb5/d4100tqdlxj.html", m.invoke(svc, uri));
     }
+
+    @Test
+    void platformSchemeVendorsBecomeWebPages() throws Exception {
+        DanmuAppService svc = service();
+        var m = DanmuAppService.class.getDeclaredMethod("convertVendorUriToHttp", String.class);
+        m.setAccessible(true);
+        assertEquals("https://v.youku.com/v_show/id_show.html?showId=ffe36e46bc6c46e795b3",
+                m.invoke(svc, "youku://play?source=00003036&showid=ffe36e46bc6c46e795b3&refer=x"));
+        assertEquals("https://www.bilibili.com/bangumi/play/ss46585",
+                m.invoke(svc, "bilibili://pgc/season/46585?h5awaken=abc"));
+        assertEquals("https://www.bilibili.com/bangumi/play/ss763840",
+                m.invoke(svc, "bilibili://pgc/season/ep/763840?h5awaken=abc"));
+    }
+
+    @Test
+    void miguVendorPayloadYieldsItsContentInfoUrl() throws Exception {
+        DanmuAppService svc = service();
+        var m = DanmuAppService.class.getDeclaredMethod("convertVendorUriToHttp", String.class);
+        m.setAccessible(true);
+        String uri = "miguvideo://miguvideo?action=%7B%22params%22%3A%7B%22contentID%22%3A%22665602579%22%7D%7D";
+        assertEquals("https://v3-sc.miguvideo.com/program/v4/cont/content-info/665602579/1",
+                m.invoke(svc, uri));
+    }
+
+    @Test
+    void vendorWithoutAnIdIsDropped() throws Exception {
+        DanmuAppService svc = service();
+        var m = DanmuAppService.class.getDeclaredMethod("convertVendorUriToHttp", String.class);
+        m.setAccessible(true);
+        assertEquals("", m.invoke(svc, "youku://play?source=00003036"));
+        assertEquals("", m.invoke(svc, "bilibili://pgc/other/1"));
+    }
 }

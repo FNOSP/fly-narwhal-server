@@ -32,6 +32,28 @@ public class BilibiliDanmuFetcher extends AbstractDanmuFetcher {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * Episode ordinal → share URL. The client asks for an episode number, so an
+     * entry is keyed by the episode's own position; the title stays as a second
+     * key for callers that match on it.
+     */
+    private Map<String, String> episodeMap(JsonNode episodes) {
+        Map<String, String> map = new HashMap<>();
+        if (!episodes.isArray()) return map;
+        int ordinal = 0;
+        for (JsonNode ep : episodes) {
+            ordinal++;
+            String shareUrl = ep.path("share_url").asText("");
+            if (shareUrl.isEmpty()) continue;
+            map.putIfAbsent(String.valueOf(ordinal), shareUrl);
+            String title = ep.path("title").asText("");
+            if (!title.isEmpty()) {
+                map.putIfAbsent(title, shareUrl);
+            }
+        }
+        return map;
+    }
+
     @Override
     public boolean supports(String url) {
         return url.contains("bilibili.com");
@@ -48,18 +70,7 @@ public class BilibiliDanmuFetcher extends AbstractDanmuFetcher {
                 String json = restTemplate.getForObject(api, String.class);
                 if (json == null) return Map.of();
                 JsonNode root = objectMapper.readTree(json);
-                JsonNode episodes = root.path("result").path("episodes");
-                Map<String, String> map = new HashMap<>();
-                if (episodes.isArray()) {
-                    for (JsonNode ep : episodes) {
-                        String title = ep.path("title").asText();
-                        String shareUrl = ep.path("share_url").asText();
-                        if (!title.isEmpty() && !shareUrl.isEmpty()) {
-                            map.put(title, shareUrl);
-                        }
-                    }
-                }
-                return map;
+                return episodeMap(root.path("result").path("episodes"));
             }
 
             Matcher seasonMatcher = Pattern.compile("/ss(\\d+)").matcher(url);
@@ -69,18 +80,7 @@ public class BilibiliDanmuFetcher extends AbstractDanmuFetcher {
                 String json = restTemplate.getForObject(api, String.class);
                 if (json == null) return Map.of();
                 JsonNode root = objectMapper.readTree(json);
-                JsonNode episodes = root.path("result").path("episodes");
-                Map<String, String> map = new HashMap<>();
-                if (episodes.isArray()) {
-                    for (JsonNode ep : episodes) {
-                        String title = ep.path("title").asText();
-                        String shareUrl = ep.path("share_url").asText();
-                        if (!title.isEmpty() && !shareUrl.isEmpty()) {
-                            map.put(title, shareUrl);
-                        }
-                    }
-                }
-                return map;
+                return episodeMap(root.path("result").path("episodes"));
             }
 
             Matcher bvMatcher = Pattern.compile("(BV[a-zA-Z0-9]+)").matcher(url);
