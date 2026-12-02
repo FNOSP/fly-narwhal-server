@@ -31,14 +31,28 @@ import java.util.regex.Pattern;
 public class FFmpegWrapper {
 
     private static final Pattern DURATION_PATTERN = Pattern.compile("Duration: (\\d{2}):(\\d{2}):(\\d{2}\\.\\d{2})");
-    private static final Pattern BLACK_FRAME_PATTERN = Pattern.compile("frame:(\\d+)\\s+pblack:(\\d+)\\s+pts:\\d+\s+t:([\\d\\.]+)");
+    // log parsers are anchored to the filter instance's own log context: ffmpeg prints
+    // file metadata (title, tags) raw, so an unanchored search let a title tag forge a
+    // black frame, keyframe or black interval (upstream #1175/#1176).
+    private static final Pattern BLACK_FRAME_PATTERN = Pattern.compile(
+            "^\\s*\\[(?:Parsed_)?blackframe_?\\d*(?: @ [^\\]]*)?\\]\\s+frame:(\\d+)\\s+pblack:(\\d+)\\s+pts:[^\\s]+\\s+t:([\\d\\.]+)");
     private static final Pattern CHAPTER_START_PATTERN = Pattern.compile("Chapter #\\d+:\\d+: start (\\d+\\.\\d+), end (\\d+\\.\\d+)");
     // ffmpeg prints the title on its own line under a "Metadata:" header, not on the same
     // line as the header: "  Metadata:" then "    title           : Intro".
     private static final Pattern CHAPTER_TITLE_PATTERN = Pattern.compile("^\\s*title\\s+:\\s*(.+)$");
-    private static final Pattern SILENCE_START_PATTERN = Pattern.compile("silence_start:\\s*(-?[\\d\\.]+)");
-    private static final Pattern SILENCE_END_PATTERN = Pattern.compile("silence_end:\\s*(-?[\\d\\.]+)");
-    private static final Pattern BLACK_DETECT_PATTERN = Pattern.compile("black_start:([\\d\\.]+)\\s+black_end:([\\d\\.]+)");
+    private static final Pattern SILENCE_START_PATTERN = Pattern.compile(
+            "^\\s*\\[(?:Parsed_)?silencedetect_?\\d*(?: @ [^\\]]*)?\\][^\\n]*silence_start:\\s*(-?[\\d\\.]+)");
+    private static final Pattern SILENCE_END_PATTERN = Pattern.compile(
+            "^\\s*\\[(?:Parsed_)?silencedetect_?\\d*(?: @ [^\\]]*)?\\][^\\n]*silence_end:\\s*(-?[\\d\\.]+)");
+    private static final Pattern BLACK_DETECT_PATTERN = Pattern.compile(
+            "^\\s*\\[(?:Parsed_)?blackdetect_?\\d*(?: @ [^\\]]*)?\\][^\\n]*black_start:([\\d\\.]+)\\s+black_end:([\\d\\.]+)");
+    private static final Pattern SHOWINFO_PTS_PATTERN = Pattern.compile(
+            "^\\s*\\[(?:Parsed_)?showinfo_?\\d*(?: @ [^\\]]*)?\\][^\\n]*pts_time:([\\d\\.]+)");
+    /** Audio stream line: "Stream #0:1(eng): Audio: aac (LC), 48000 Hz, stereo, fltp, ...". */
+    private static final Pattern AUDIO_STREAM_PATTERN = Pattern.compile(
+            "\\s*Stream #0:(\\d+)(?:\\([^)]*\\))?: Audio: (.*)");
+    private static final Pattern AUDIO_CHANNEL_PATTERN = Pattern.compile(
+            ",\\s*(mono|stereo|(\\d+)\\.(\\d+))(?:\\([^)]*\\))?");
     /** blackdetect minimum interval duration, matching upstream BlackInterval.MinimumDetectionDuration. */
     private static final double BLACK_INTERVAL_MINIMUM_DURATION = 0.1;
     /** Limited-range (TV swing) luma floor used to convert blackframe threshold to blackdetect pix_th. */
@@ -60,14 +74,16 @@ public class FFmpegWrapper {
      */
     private final int scanTimeoutSeconds;
 
-    /** Codec probe budget; the probe decodes zero frames, so it is fast (upstream #1049). */
-    private static final int VP9_PROBE_TIMEOUT_SECONDS = 10;
-
     /**
      * Per-instance VP9 probe memo, so repeated keyframe scans of one file probe once
      * (the spirit of upstream #1051: a scan that does not run starts no probe).
+     * Failures are not memoized: a timed-out probe used to cache "not VP9" and the
+     * scan then treated every VP9 frame as a keyframe (upstream #1110).
      */
     private final Map<String, Boolean> vp9ProbeCache = new ConcurrentHashMap<>();
+
+    /** Per-instance memo of the audio stream ffmpeg's default policy would pick (upstream #1109). */
+    private final Map<String, java.util.Optional<Integer>> audioStreamCache = new ConcurrentHashMap<>();
 
     public FFmpegWrapper() {
         this(SmartSkipConfig.DEFAULT_SCAN_TIMEOUT_SECONDS);
@@ -206,7 +222,7 @@ public class FFmpegWrapper {
         command.add("-t");
         command.add(String.valueOf(duration));
         command.add("-map");
-        command.add("0:a:0?");
+        command.add(selectAudioStream(path).map(index -> "0:" + index).orElse("0:a:0?"));
         command.add("-ac");
         command.add("2");
         command.add("-vn"); // No video
@@ -501,38 +517,132 @@ public class FFmpegWrapper {
     /**
      * Whether the video stream ffmpeg would decode by default is VP9 (upstream #1049).
      * Probes without decoding by mapping zero frames and reading the stream-mapping
-     * line, so it reflects the same stream selection the scans get. Results memoize
-     * per wrapper instance; probe failures answer false (the scans then run as before).
+     * line, so it reflects the same stream selection the scans get. A successful probe
+     * memoizes per wrapper instance; a timeout or start failure propagates so the scan
+     * fails and caches nothing (upstream #1110).
      */
-    boolean isVp9Video(String path) {
-        return vp9ProbeCache.computeIfAbsent(path, this::probeVp9);
+    boolean isVp9Video(String path) throws IOException, InterruptedException {
+        Boolean cached = vp9ProbeCache.get(path);
+        if (cached != null) {
+            return cached;
+        }
+        boolean vp9 = probeVp9(path);
+        Boolean previous = vp9ProbeCache.putIfAbsent(path, vp9);
+        return previous != null ? previous : vp9;
     }
 
-    private boolean probeVp9(String path) {
+    private boolean probeVp9(String path) throws IOException, InterruptedException {
         List<String> command = List.of(FFMPEG_PATH, "-hide_banner", "-i", path,
                 "-an", "-dn", "-sn", "-frames:v", "0", "-f", "null", "-");
+        ProcessBuilder pb = new ProcessBuilder("bash", "-c", buildShellCommand(command));
+        applyUtf8Environment(pb);
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                output.append(line).append('\n');
+            }
+        }
+        if (!awaitProcess(process, scanTimeoutSeconds, "probeVp9", path)) {
+            // Caching a timeout would make every later scan skip the VP9 keyframe
+            // select, so keyframe numbers would count decoded frames instead.
+            throw new IOException("VP9 probe timed out after " + scanTimeoutSeconds + "s");
+        }
+        String text = output.toString();
+        if (!text.contains(" -> #")) {
+            if (process.exitValue() != 0) {
+                throw new IOException("VP9 probe failed with exit code " + process.exitValue());
+            }
+            // Nothing mapped: the file has no video for the scan to decode.
+            return false;
+        }
+        // Default video stream mapping line, e.g. "Stream #0:0 -> #0:0 (vp9 (native), ...)".
+        return text.contains(" -> #0:0 (vp9 (");
+    }
+
+    /**
+     * Absolute stream index of the audio stream ffmpeg's own pick would use: the
+     * default-disposition stream first, then the one with the most channels, then the
+     * lowest index (upstream #1109). Empty when the file has no audio or the probe
+     * fails; the fingerprint command then keeps ffmpeg's automatic pick.
+     */
+    java.util.Optional<Integer> selectAudioStream(String path) {
+        return audioStreamCache.computeIfAbsent(path, this::probeAudioStream);
+    }
+
+    private java.util.Optional<Integer> probeAudioStream(String path) {
+        List<String> command = List.of(FFMPEG_PATH, "-hide_banner", "-i", path);
         try {
             ProcessBuilder pb = new ProcessBuilder("bash", "-c", buildShellCommand(command));
             applyUtf8Environment(pb);
             pb.redirectErrorStream(true);
             Process process = pb.start();
 
-            StringBuilder output = new StringBuilder();
+            List<AudioStream> streams = new ArrayList<>();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    output.append(line).append('\n');
+                    AudioStream stream = parseAudioStreamLine(line);
+                    if (stream != null) {
+                        streams.add(stream);
+                    }
                 }
             }
-            if (!awaitProcess(process, VP9_PROBE_TIMEOUT_SECONDS, "probeVp9", path)) {
-                return false;
-            }
-            // Default video stream mapping line, e.g. "Stream #0:0 -> #0:0 (vp9 (native), ...)".
-            return output.toString().contains(" -> #0:0 (vp9 (");
+            // "ffmpeg -i" with no output prints the input dump, then exits non-zero.
+            awaitProcess(process, SmartSkipConfig.PROBE_TIMEOUT_SECONDS, "probeAudioStream", path);
+            return chooseAudioStream(streams);
         } catch (Exception e) {
-            log.debug("VP9 probe failed for {}: {}", path, e.getMessage());
-            return false;
+            log.debug("Audio stream probe failed for {}: {}", path, e.getMessage());
+            return java.util.Optional.empty();
         }
+    }
+
+    /** ffmpeg ranks the default disposition first, then most channels, then lowest index. */
+    static java.util.Optional<Integer> chooseAudioStream(List<AudioStream> streams) {
+        if (streams.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        List<AudioStream> pool = streams.stream().anyMatch(AudioStream::isDefault)
+                ? streams.stream().filter(AudioStream::isDefault).toList()
+                : streams;
+        return pool.stream()
+                .max((a, b) -> {
+                    int byChannels = Integer.compare(a.channels(), b.channels());
+                    return byChannels != 0 ? byChannels : Integer.compare(b.index(), a.index());
+                })
+                .map(AudioStream::index);
+    }
+
+    /** Parses one ffmpeg input-dump line, or returns null when it is not an audio stream. */
+    static AudioStream parseAudioStreamLine(String line) {
+        Matcher matcher = AUDIO_STREAM_PATTERN.matcher(line);
+        if (!matcher.find()) {
+            return null;
+        }
+        return new AudioStream(
+                Integer.parseInt(matcher.group(1)),
+                parseChannelCount(matcher.group(2)),
+                line.contains("(default)"));
+    }
+
+    private static int parseChannelCount(String audioDescription) {
+        Matcher matcher = AUDIO_CHANNEL_PATTERN.matcher(audioDescription);
+        if (!matcher.find()) {
+            return 0;
+        }
+        if ("mono".equals(matcher.group(1))) {
+            return 1;
+        }
+        if ("stereo".equals(matcher.group(1))) {
+            return 2;
+        }
+        return Integer.parseInt(matcher.group(2)) + Integer.parseInt(matcher.group(3));
+    }
+
+    record AudioStream(int index, int channels, boolean isDefault) {
     }
 
     public List<Double> detectKeyframes(String path, TimeRange range) throws IOException, InterruptedException {
@@ -563,8 +673,9 @@ public class FFmpegWrapper {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                // Lines contain "pts_time:123.456" for each keyframe.
-                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("pts_time:([\\d.]+)").matcher(line);
+                // Lines contain "pts_time:123.456" for each keyframe, after the showinfo
+                // instance's own log context (a title tag cannot forge one).
+                java.util.regex.Matcher matcher = SHOWINFO_PTS_PATTERN.matcher(line);
                 if (matcher.find()) {
                     double time = range.getStart() + Double.parseDouble(matcher.group(1));
                     // -t is an output option: the filter graph logs the next keyframe or

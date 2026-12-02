@@ -64,6 +64,34 @@ class ChromaprintAnalyzerSelectionTest {
         assertTrue(lhsRecap.getStart() < lhsIntro.getStart());
     }
 
+    @Test
+    void shiftedOverlapIncludesSamplesPastTheShorterFingerprint() {
+        ChromaprintAnalyzer analyzer = new ChromaprintAnalyzer(new FFmpegWrapper(), CONFIG);
+
+        int lhsLength = 1000;
+        int rhsLength = 1200;
+        int shift = 30;
+        int[] lhs = new int[lhsLength];
+        int[] rhs = new int[rhsLength];
+        for (int i = 0; i < lhsLength; i++) lhs[i] = point(3, i);
+        for (int i = 0; i < rhsLength; i++) rhs[i] = point(4, i);
+        // The shared theme runs to the very end of the shorter (LHS) fingerprint.
+        for (int i = 400; i < lhsLength; i++) {
+            lhs[i] = point(1, i);
+            rhs[i + shift] = point(1, i);
+        }
+
+        var result = analyzer.compareEpisodes(
+                "/lhs.mkv", lhs, "/rhs.mkv", rhs, AnalysisMode.INTRODUCTION, 200, 240);
+        var segment = result.get("/lhs.mkv");
+
+        assertNotNull(segment);
+        assertTrue(segment.isValid());
+        // The match must reach LHS sample 999. The old min(lengths) - |shift| bound
+        // stopped 30 samples early and cut ~3.7s off the segment end (upstream #1161).
+        assertEquals(999 * 0.1238, segment.getEnd(), 0.2);
+    }
+
     /** Murmur-style mixing so distinct points differ in many bits (XOR well above maximumFingerprintPointDifferences). */
     private static int point(int seed, int i) {
         int x = seed * 0x9E3779B9 + i * 0x85EBCA77;

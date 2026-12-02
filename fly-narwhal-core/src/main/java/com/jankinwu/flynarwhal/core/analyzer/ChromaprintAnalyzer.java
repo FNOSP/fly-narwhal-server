@@ -189,7 +189,10 @@ public class ChromaprintAnalyzer {
 
         List<Double> lhsTimes = new ArrayList<>();
         List<Double> rhsTimes = new ArrayList<>();
-        int upperLimit = Math.min(lhs.length, rhs.length) - Math.abs(shiftAmount);
+        // Compare the whole overlap of the shifted fingerprints (upstream #1161).
+        // Bounding by min(lengths) - |shift| dropped the last aligned samples when
+        // the side being offset into is the longer fingerprint.
+        int upperLimit = Math.min(lhs.length - leftOffset, rhs.length - rightOffset);
 
         for (int i = 0; i < upperLimit; i++) {
             int lhsPosition = i + leftOffset;

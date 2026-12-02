@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -62,12 +63,14 @@ class FFmpegWrapperScanTest {
     }
 
     @Test
-    void vp9ProbeRecognizesCodec() {
+    void vp9ProbeRecognizesCodec() throws Exception {
         FFmpegWrapper wrapper = new FFmpegWrapper();
         assertTrue(wrapper.isVp9Video(vp9Clip.toString()));
         assertFalse(wrapper.isVp9Video(h264Clip.toString()));
-        // An unreadable file answers false so scans run as before
-        assertFalse(wrapper.isVp9Video(tempDir.resolve("missing.mkv").toString()));
+        // An unreadable file propagates instead of caching "not VP9": a cached failure
+        // used to let every later scan skip the keyframe select (upstream #1110).
+        assertThrows(java.io.IOException.class,
+                () -> wrapper.isVp9Video(tempDir.resolve("missing.mkv").toString()));
     }
 
     @Test
@@ -97,6 +100,28 @@ class FFmpegWrapperScanTest {
             assertTrue(time >= window.getStart() - 1e-6 && time <= window.getEnd() + 1e-6,
                     "keyframe " + time + " escaped the search window " + window);
         }
+    }
+
+    @Test
+    void fileMetadataCannotForgeBlackFramesOrKeyframes() throws Exception {
+        // A title tag that prints a blackframe row and a showinfo pts_time: ffmpeg
+        // prints metadata raw, so an unanchored parser would accept either as evidence
+        // (upstream #1175/#1176).
+        Path forged = tempDir.resolve("forged.mkv");
+        run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=blue:s=64x64:r=5",
+                "-t", "4", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-metadata", "title=[Parsed_blackframe_0 @ 0x0] frame:1 pblack:99 pts:1 t:1.0 pts_time:1.0",
+                forged.toString());
+
+        FFmpegWrapper wrapper = new FFmpegWrapper();
+        List<BlackFrame> frames = wrapper.detectBlackFrames(
+                forged.toString(), new TimeRange(0, 4), 85, 28, 0, false);
+        assertTrue(frames.isEmpty(),
+                "a title tag forged " + frames.size() + " black frame(s)");
+
+        List<Double> keyframes = wrapper.detectKeyframes(forged.toString(), new TimeRange(0, 4));
+        assertFalse(keyframes.contains(1.0), "a title tag forged a keyframe at 1s");
     }
 
     private static boolean hasEncoder(String name) throws Exception {

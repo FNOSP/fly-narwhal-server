@@ -42,12 +42,11 @@ final class CreditsBoundaryHelper {
 
     /** Lower of the scene start frame percentage and the scene-change threshold. */
     static int selectProbeMinimum(List<BlackFrame> frames, CreditScene scene, int sceneChange) {
-        // The scene start frame normally traces back to a real keyframe, but guard
-        // against a missing match (e.g. interval-derived scenes).
-        for (BlackFrame frame : frames) {
-            if (frame.getFrame() == scene.getStartFrame()) {
-                return Math.min(frame.getPercentage(), sceneChange);
-            }
+        // The scene start is a scan position, not a blackframe counter value: the
+        // counter restarts when ffmpeg rebuilds its filtergraph (upstream #1143).
+        int startIndex = scene.getStartIndex();
+        if (startIndex >= 0 && startIndex < frames.size()) {
+            return Math.min(frames.get(startIndex).getPercentage(), sceneChange);
         }
         return sceneChange;
     }
