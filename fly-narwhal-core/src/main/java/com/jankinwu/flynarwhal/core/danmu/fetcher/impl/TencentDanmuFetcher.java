@@ -121,6 +121,10 @@ public class TencentDanmuFetcher extends AbstractDanmuFetcher {
                 }
                 for (JsonNode moduleList : moduleLists) {
                     for (JsonNode module : moduleList.path("module_datas")) {
+                        // The episode list lives in item_data_lists.item_datas;
+                        // each item names its own vid and the printable title
+                        // ("1", "2", …, or a variety-show episode label).
+                        collectTencentItems(module.path("item_data_lists").path("item_datas"), cid, map);
                         String tabs = module.path("module_params").path("tabs").asText("");
                         if (!tabs.isEmpty()) {
                             JsonNode parsed = objectMapper.readTree(tabs);
@@ -141,6 +145,27 @@ public class TencentDanmuFetcher extends AbstractDanmuFetcher {
         } catch (Exception e) {
             log.warn("Failed to resolve Tencent episodes through the page server for {}: {}", url, String.valueOf(e));
             return Map.of();
+        }
+    }
+
+    /**
+     * Episode entries of one page. Trailers are skipped: their vids would take
+     * an episode's ordinal and answer with a teaser's barrage.
+     */
+    private void collectTencentItems(JsonNode items, String cid, Map<String, String> map) {
+        if (items == null || !items.isArray()) return;
+        int ordinal = 0;
+        for (JsonNode item : items) {
+            JsonNode params = item.path("item_params");
+            String vid = params.path("vid").asText("");
+            if (vid.isEmpty()) continue;
+            if ("1".equals(params.path("is_trailer").asText(""))) continue;
+            ordinal++;
+            int episode = EpisodeTitleParser.extractEpisodeNumber(params.path("title").asText(""));
+            if (episode <= 0) {
+                episode = ordinal;
+            }
+            map.putIfAbsent(String.valueOf(episode), coverUrl(cid, vid));
         }
     }
 
