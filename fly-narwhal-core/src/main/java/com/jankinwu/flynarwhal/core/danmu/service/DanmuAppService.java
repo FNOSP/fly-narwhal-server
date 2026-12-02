@@ -9,6 +9,7 @@ import com.jankinwu.flynarwhal.core.danmu.model.DanmuModel;
 import com.jankinwu.flynarwhal.core.danmu.repository.DandanAccount;
 import com.jankinwu.flynarwhal.core.danmu.repository.DanmuSourceConfigProvider;
 import com.jankinwu.flynarwhal.core.danmu.repository.DanmuUrlRepository;
+import com.jankinwu.flynarwhal.core.danmu.util.EpisodeTitleParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.brotli.dec.BrotliInputStream;
@@ -55,6 +56,10 @@ public class DanmuAppService {
 
     /** Public Douban weixin-miniapp API key used by the frodo search/detail endpoints. */
     private static final String DOUBAN_API_KEY = "0ac44ae016490db2204ce0a042db2916";
+
+    /** 咪咕 open-search endpoint and its per-item content info (duration + episode ids). */
+    private static final String MIGU_SEARCH_URL = "https://jadeite.migu.cn/search/v3/open-search";
+    private static final String MIGU_CONTENT_INFO_URL = "https://v3-sc.miguvideo.com/program/v4/cont/content-info/%s/1";
 
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
@@ -198,6 +203,32 @@ public class DanmuAppService {
         }
 
         Map<String, Object> resp = new HashMap<>();
+        if (allDanmuData.values().stream().allMatch(List::isEmpty)
+                && guid != null && !urlDict.isEmpty() && danmuUrlRepository != null) {
+            // The stored mapping answered with nothing. Keep it in the database
+            // and every later play of this episode repeats the same empty answer
+            // without ever asking the platform again, so drop it and resolve
+            // afresh: the dead source may since have been fixed, and the other
+            // platforms are still worth a try.
+            log.info("Stored danmu mapping for guid={} produced no danmaku; re-resolving from platform", guid);
+            danmuUrlRepository.deleteUrls(guid, parentGuid);
+            urlDict = getUrlDict(sanitizedDoubanId, title, seasonNumber, episodeNumber, season,
+                    null, sanitizedEpisodeTitle, sanitizedParentGuid);
+            allDanmuData = new HashMap<>();
+            List<Task> retryTasks = new ArrayList<>();
+            for (Map.Entry<String, List<String>> entry : urlDict.entrySet()) {
+                for (String u : entry.getValue()) {
+                    String cleaned = sanitizeUrlValue(u);
+                    if (cleaned != null) retryTasks.add(new Task(entry.getKey(), cleaned));
+                }
+            }
+            for (Task t : retryTasks) {
+                TaskResult r = fetchDanmu(t);
+                if (r != null && r.data != null && !r.data.isEmpty()) {
+                    allDanmuData.computeIfAbsent(r.key, k -> new ArrayList<>()).addAll(r.data);
+                }
+            }
+        }
         for (Map.Entry<String, List<DanmuModel>> entry : allDanmuData.entrySet()) {
             List<DanmuModel> list = entry.getValue();
             list.sort(Comparator.comparingDouble(DanmuModel::getTime));
@@ -442,7 +473,11 @@ public class DanmuAppService {
 
         if (danmuUrlRepository != null && guid != null && epKey != null) {
             List<String> urls = danmuUrlRepository.findUrlsByGuid(guid);
-            if (urls != null && !urls.isEmpty()) {
+            // A stored episode must keep naming several platforms. Single-source
+            // rows were written before resolution merged them, and when that one
+            // source dies the cached row silently answers "no danmaku" for an
+            // episode the other platforms still carry.
+            if (urls != null && urls.size() > 1) {
                 urlDict.put(epKey, new ArrayList<>(urls));
             }
         }
@@ -471,6 +506,13 @@ public class DanmuAppService {
             platformUrlList.sort(Comparator.comparingInt(this::platformPriority));
         }
 
+        // A work the client addresses as a whole keeps a single source, so one
+        // call cannot silently answer for a different episode. Decided before
+        // the per-episode paths below, which would otherwise only see this
+        // episode's slice of the multi-episode map and trip their "several
+        // sources" guard on it.
+        boolean wholeWork = episodeNumber != null && episodeNumber == 0;
+
         urlDict = danmuService.getEpisodeUrl(platformUrlList);
 
         // episodeNumber == 0 means the client is addressing the work as a whole (a
@@ -479,7 +521,6 @@ public class DanmuAppService {
         // failing the lookup: the requested episode is not a distinguishing key here.
         // The result is keyed by WHOLE_WORK_KEY rather than an episode number so the
         // client can tell "the whole work" apart from episode 1.
-        boolean wholeWork = episodeNumber != null && episodeNumber == 0;
         if (wholeWork && !urlDict.isEmpty()) {
             List<String> cleaned = new ArrayList<>();
             for (String u : pickPreferredUrls(urlDict)) {
@@ -550,11 +591,52 @@ public class DanmuAppService {
             }
         }
 
-        // No per-episode match. Returning the whole multi-episode map would make
-        // the client fall back to one arbitrary episode's danmaku for every
-        // episode, so only a single-entry map (which is that episode's only
-        // source) can be returned as-is.
-        return urlDict.size() == 1 ? urlDict : new HashMap<>();
+        // Several platform pages for the same work are merged into one season
+        // map above, so each episode's key still names only that episode's own
+        // URLs: returning the merged map is what makes episodes after the first
+        // playable when 360 lists the work under more than one platform.
+        if (epKey != null && normalizeEpisodeNumberKey(epKey) != null) {
+            Map<String, List<String>> onlyThisEpisode = singleEpisodeMap(urlDict, epKey);
+            if (onlyThisEpisode != null) {
+                return onlyThisEpisode;
+            }
+        }
+
+        // No per-episode match. A numbered episode never borrows another
+        // episode's source: when several sources name the same episode (360
+        // lists each episode under each platform), treating the merged entries
+        // as "several candidates" and returning them is how episode 2 ends up
+        // playing episode 1's danmaku. Only a work addressed as a whole may use
+        // the season map's single source.
+        return wholeWork && urlDict.size() == 1 ? urlDict : new HashMap<>();
+    }
+
+    /**
+     * The one episode's URLs under its own key, or null when the map names no
+     * such episode. Keys come from three kinds of platform titles — 第N集,
+     * title-numbered episodes (【qq】剧名 第1集) and 咪咕's 《剧名》第01集：副标题 —
+     * and 360 lists the same episode several times (one row per platform), so
+     * everything sharing the ordinal is merged rather than letting a repeated
+     * key look like an ambiguous season map.
+     */
+    private Map<String, List<String>> singleEpisodeMap(Map<String, List<String>> urlDict, String epKey) {
+        String wanted = normalizeEpisodeNumberKey(epKey);
+        List<String> urls = new ArrayList<>();
+        for (Map.Entry<String, List<String>> e : urlDict.entrySet()) {
+            String key = e.getKey();
+            int parsed = EpisodeTitleParser.extractEpisodeNumber(key);
+            boolean sameEpisode = (normalizeEpisodeNumberKey(key) != null && normalizeEpisodeNumberKey(key).equals(wanted))
+                    || (parsed > 0 && String.valueOf(parsed).equals(wanted));
+            if (sameEpisode && e.getValue() != null) {
+                urls.addAll(e.getValue());
+            }
+        }
+        if (urls.isEmpty()) {
+            return null;
+        }
+        Map<String, List<String>> filtered = new HashMap<>();
+        filtered.put(epKey, urls);
+        return filtered;
     }
 
     /**
@@ -630,7 +712,38 @@ public class DanmuAppService {
         urlList.addAll(searchByDouban(prepared, normalizedTvNum, season));
         urlList.addAll(searchBy360(prepared, normalizedTvNum, season));
         urlList.addAll(searchByDandan(prepared, normalizedTvNum));
+        // Extra channels only answer for works the searches above could not
+        // resolve at all. Merging them unconditionally would rank their play
+        // pages against the platform ones per domain and could pin the guid to
+        // a source the platform searches deliberately did not pick.
+        if (urlList.isEmpty()) {
+            urlList.addAll(searchByExtraSources(prepared));
+        }
         return dedupeByDomain(urlList);
+    }
+
+    /**
+     * Channels listed in {@code danmu.match.title-search-sources}, in that
+     * order, until one yields play pages. Each answers with the platform's own
+     * episode-1 page, which the platform fetchers expand into the full season.
+     */
+    private List<String> searchByExtraSources(String name) {
+        for (String key : matchProperties.getTitleSearchSources()) {
+            String probe = key == null ? "" : key.trim().toLowerCase();
+            List<String> hits = Collections.emptyList();
+            if (probe.equals("migu") || probe.contains("miguvideo") || probe.equals("migu.cn")) {
+                hits = searchByMigu(name);
+            } else if (probe.equals("tencent") || probe.equals("qq")) {
+                hits = searchByTencentSearch(name);
+            } else if (probe.equals("iqiyi") || probe.equals("qiyi")) {
+                hits = searchByIqiyiSearch(name);
+            }
+            if (!hits.isEmpty()) {
+                log.info("Extra title-search source '{}' resolved {} play page(s) for title={}", key, hits.size(), name);
+                return hits;
+            }
+        }
+        return Collections.emptyList();
     }
 
     /**
@@ -961,8 +1074,15 @@ public class DanmuAppService {
                 }
                 String uri = v.path("uri").asText("");
                 if (uri != null && !uri.isEmpty()) {
-                    String cleaned = sanitizeUrlValue(convertVendorUriToHttp(uri));
-                    if (cleaned != null) urls.add(cleaned);
+                    String resolved = convertVendorUriToHttp(uri);
+                    // Post-processing (episode expansion) runs in-band, so a URL that
+                    // cannot be fetched has to go; a page that only renders its
+                    // episodes client-side reports an empty map from expansion instead
+                    // and is kept.
+                    if (resolved.startsWith("http://") || resolved.startsWith("https://")) {
+                        String cleaned = sanitizeUrlValue(resolved);
+                        if (cleaned != null) urls.add(cleaned);
+                    }
                 }
             }
             return urls;
@@ -972,8 +1092,176 @@ public class DanmuAppService {
         }
     }
 
-    private Map<String, String> doubanWeixinHeaders() {
+    /**
+     * 咪咕 (Migu) title search. The open-search endpoint answers with content
+     * cards whose shortMediaAsset carries the contact sheet id (epsID) and its
+     * episode ids; the content-info call turns the first episode id into that
+     * episode's own page, which {@code MiguDanmuFetcher} expands into the season
+     * and its 30-second barrage slices.
+     */
+    private List<String> searchByMigu(String name) {
+        if (name == null || name.isEmpty()) return Collections.emptyList();
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("appVersion", "6.1.1.00");
+            payload.put("ct", 101);
+            payload.put("isCorrectWord", 1);
+            payload.put("k", name);
+            payload.put("mediaSource", 9000000);
+            payload.put("packId", "1002581,1002601,1003861");
+            payload.put("pageIdx", 1);
+            payload.put("pageSize", 20);
+            payload.put("sid", "1X4A395AL3XS3UV5MT8PQ1L5JUYK6KFM8VKDSDD48S5Y7YX5WY1MOUHRT6512988");
+            payload.put("copyrightTerminal", 3);
+            payload.put("searchScene", 2);
+            payload.put("uiVersion", "A3.26.0");
+
+            Map<String, String> headers = new HashMap<>();
+            headers.put(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
+            headers.put(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36");
+            headers.put(HttpHeaders.ORIGIN, "https://www.miguvideo.com");
+            headers.put(HttpHeaders.REFERER, "https://www.miguvideo.com/");
+            headers.put("appId", "miguvideo");
+            headers.put("terminalId", "www");
+
+            String json = httpPostAsString(MIGU_SEARCH_URL, objectMapper.writeValueAsString(payload), headers);
+            if (json == null || json.isEmpty()) return Collections.emptyList();
+            JsonNode list = objectMapper.readTree(json).path("body").path("contentInfoList");
+            if (!list.isArray()) return Collections.emptyList();
+
+            for (JsonNode info : list) {
+                JsonNode asset = info.path("shortMediaAsset");
+                if (!asset.path("isLong").asBoolean(false)) continue;
+                String title = asset.path("name").asText("");
+                String type = asset.path("contDisplayName").asText("");
+                if (!titleMatches(title, name)) continue;
+                // Only long-form episodes carry barrage; a 综艺/电影 card may
+                // come back without one, and a wrong series must not win.
+                if (!type.isEmpty() && !(type.contains("剧") || type.contains("综艺") || type.contains("电影"))) continue;
+
+                JsonNode episodes = asset.path("extraData").path("episodes");
+                String firstEpisodeId = (episodes.isArray() && episodes.size() > 0)
+                        ? episodes.get(0).asText("")
+                        : asset.path("pID").asText("");
+                if (firstEpisodeId.isEmpty()) continue;
+
+                String page = miguEpisodePage(firstEpisodeId);
+                if (page != null) {
+                    return List.of(page);
+                }
+            }
+            return Collections.emptyList();
+        } catch (Exception e) {
+            log.warn("Migu search failed, title={} err={}", name, String.valueOf(e));
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * Turns a migu item id into an episode page. The content-info call names the
+     * episode id in {@code playing.pID}; the play page is built around it when
+     * the payload carries one, and around the item id otherwise.
+     */
+    private String miguEpisodePage(String itemId) {
+        String pid = itemId;
+        try {
+            String json = httpGetAsString(String.format(MIGU_CONTENT_INFO_URL, itemId), miguHeaders());
+            if (json != null && !json.isEmpty()) {
+                JsonNode data = objectMapper.readTree(json).path("body").path("data");
+                String detailPid = data.path("playing").path("pID").asText("");
+                if (!detailPid.isEmpty()) pid = detailPid;
+                // An album id answers with the first episode under playing;
+                // an episode id answers with itself.
+                if (!data.path("playing").isObject() && !data.path("datas").isArray()) {
+                    return null;
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Migu content-info failed for itemId={}: {}", itemId, String.valueOf(e));
+        }
+        return "https://www.miguvideo.com/migu/play?videoId=" + pid;
+    }
+
+    private Map<String, String> miguHeaders() {
         Map<String, String> headers = new HashMap<>();
+        headers.put(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36");
+        return headers;
+    }
+
+    /**
+     * 腾讯 search, used only when the platform searches found nothing: the
+     * cover page's cid expands into the season through the same fetcher path.
+     */
+    private List<String> searchByTencentSearch(String name) {
+        if (name == null || name.isEmpty()) return Collections.emptyList();
+        try {
+            String url = "https://v.qq.com/x/search/?q=" + URLEncoder.encode(name, StandardCharsets.UTF_8);
+            String html = httpGetAsString(url, miguHeaders());
+            if (html == null || html.isEmpty()) return Collections.emptyList();
+            Matcher m = Pattern.compile("cid\"\\s*:\\s*\"([a-z0-9]+)\"").matcher(html);
+            if (!m.find()) return Collections.emptyList();
+            return List.of("https://v.qq.com/x/cover/" + m.group(1) + ".html");
+        } catch (Exception e) {
+            log.warn("Tencent search failed, title={} err={}", name, String.valueOf(e));
+            return Collections.emptyList();
+        }
+    }
+
+    /** 爱奇艺 search, same role as the Tencent channel above. */
+    private List<String> searchByIqiyiSearch(String name) {
+        if (name == null || name.isEmpty()) return Collections.emptyList();
+        try {
+            String url = "https://mesh.if.iqiyi.com/portal/lw/search/homePageV3?key="
+                    + URLEncoder.encode(name, StandardCharsets.UTF_8) + "&pageNum=1&pageSize=10&source=default&s_term=pcwl&mode=24";
+            String json = httpGetAsString(url, miguHeaders());
+            if (json == null || json.isEmpty()) return Collections.emptyList();
+            JsonNode docs = objectMapper.readTree(json).path("data").path("templates").path("docs");
+            if (!docs.isArray()) return Collections.emptyList();
+            for (JsonNode doc : docs) {
+                String title = doc.path("title").asText("");
+                String playUrl = doc.path("playUrl").asText("");
+                if (titleMatches(title, name) && playUrl.contains("iqiyi.com")) {
+                    return List.of(playUrl);
+                }
+            }
+            return Collections.emptyList();
+        } catch (Exception e) {
+            log.warn("Iqiyi search failed, title={} err={}", name, String.valueOf(e));
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * POST counterpart of {@link #httpGetAsString}: same shared client, same
+     * compressed-body handling, JSON body.
+     */
+    private String httpPostAsString(String url, String jsonBody, Map<String, String> headers) {
+        try {
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(30))
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+            if (headers != null) {
+                for (Map.Entry<String, String> e : headers.entrySet()) {
+                    if (e.getKey() == null || e.getKey().isEmpty() || e.getValue() == null) continue;
+                    builder.header(e.getKey(), e.getValue());
+                }
+            }
+            HttpResponse<byte[]> resp = HTTP_CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                log.warn("HTTP POST failed, url={} status={}", url, resp.statusCode());
+                return null;
+            }
+            byte[] body = resp.body();
+            if (body == null || body.length == 0) return null;
+            return decodeBytesAsString(body, resp.headers().firstValue(HttpHeaders.CONTENT_ENCODING).orElse(null));
+        } catch (Exception e) {
+            log.warn("HTTP POST exception, url={} err={}", url, String.valueOf(e));
+            return null;
+        }
+    }
+
+    private Map<String, String> doubanWeixinHeaders() {        Map<String, String> headers = new HashMap<>();
         headers.put(HttpHeaders.USER_AGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 MicroMessenger/7.0.20.1781(0x6700143B) NetType/WIFI MiniProgramEnv/Windows WindowsWechat/WMPF WindowsWechat(0x63090c33)XWEB/11581");
         headers.put("xweb_xhr", "1");
         headers.put(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
@@ -1002,6 +1290,17 @@ public class DanmuAppService {
             // A universal detail link (cid only) is not an episode page — no
             // fetcher can resolve it, and keeping it would block the title
             // search fallback below.
+            return "";
+        }
+        if ("douban".equalsIgnoreCase(scheme)) {
+            // The weixin-mini-program hand-off carries the same cid/vid pair as
+            // plain query values, which parseQueryParams cannot see past the
+            // embedded "path=preload_play/play/index?" segment.
+            String cid = firstPathQuery(uri, "cid");
+            String vid = firstPathQuery(uri, "vid");
+            if (cid != null && vid != null) {
+                return "https://v.qq.com/x/cover/" + cid + "/" + vid + ".html";
+            }
             return "";
         }
         if ("iqiyi".equalsIgnoreCase(scheme)) {
@@ -1087,6 +1386,18 @@ public class DanmuAppService {
         if (values == null || values.isEmpty()) return null;
         String v = values.get(0);
         return v == null || v.isEmpty() ? null : v;
+    }
+
+    /**
+     * Reads {@code key=value} from a vendor link whose parameters sit inside an
+     * embedded path as well as its own query, stopping the value at the next
+     * separator so the outer query keeps parsing.
+     */
+    private String firstPathQuery(String uri, String key) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("[?&]" + java.util.regex.Pattern.quote(key) + "=([^&\\s]+)")
+                .matcher(uri);
+        return m.find() ? m.group(1) : null;
     }
 
     /**

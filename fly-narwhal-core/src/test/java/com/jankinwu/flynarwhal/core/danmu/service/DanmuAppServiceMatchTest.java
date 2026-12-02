@@ -131,16 +131,17 @@ class DanmuAppServiceMatchTest {
     void propertiesParseDelimitedConfigStrings() {
         DanmuMatchProperties props = new DanmuMatchProperties(
                 "bilibili, qq", "唐朝诡事录->唐朝诡事录之西行;国色芳华->锦绣芳华",
-                "广告;;预告", true);
+                "广告;;预告", true, "migu, tencent");
         assertEquals(List.of("bilibili", "qq"), props.getPlatformOrder());
         assertEquals(2, props.getTitleMapping().size());
         assertEquals(List.of("广告", "预告"), props.getNoisePatterns());
         assertTrue(props.isStrictTitle());
+        assertEquals(List.of("migu", "tencent"), props.getTitleSearchSources());
     }
 
     @Test
     void emptyNoiseConfigKeepsBuiltinDefault() {
-        DanmuMatchProperties props = new DanmuMatchProperties("", "", "", false);
+        DanmuMatchProperties props = new DanmuMatchProperties("", "", "", false, "");
         assertEquals(DanmuMatchProperties.DEFAULT_NOISE_PATTERNS, props.getNoisePatterns());
         DanmuAppService svc = serviceWith(props);
         assertEquals("百花杀", svc.prepareSearchTitle("百花杀（真彩）"));

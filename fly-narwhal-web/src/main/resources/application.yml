@@ -130,6 +130,11 @@ danmu:
     # Require candidate titles to equal/prefix the query token and disable the
     # "any first row" fallback (searching 遮天 must not land on 古惑仔3之只手遮天).
     strict-title: ${DANMU_MATCH_STRICT_TITLE:false}
+    # Extra title-search channels, ","-separated and tried in order, but only
+    # when Douban/360/dandan found no play page at all: migu, tencent, iqiyi.
+    # Each answers with that platform's episode-1 page, which the platform
+    # fetcher then expands into the season.
+    title-search-sources: ${DANMU_MATCH_TITLE_SEARCH_SOURCES:migu}
   source:
     # Last-resort third-party danmu server with the dandanplay-compatible
     # "?url=<play page>&ac=dm" contract (e.g. https://api.danmu.icu), queried

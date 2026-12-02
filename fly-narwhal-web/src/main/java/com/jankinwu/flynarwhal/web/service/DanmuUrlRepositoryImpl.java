@@ -34,6 +34,13 @@ public class DanmuUrlRepositoryImpl implements DanmuUrlRepository {
     }
 
     @Override
+    public void deleteUrls(String guid, String parentGuid) {
+        mapper.delete(new QueryWrapper<DanmuPlatformUrl>()
+                .eq("guid", guid)
+                .eq("parent_guid", parentGuid));
+    }
+
+    @Override
     public void saveUrls(String guid, String parentGuid, List<String> urls) {
         for (String url : urls) {
             // Insert only when this episode/season pair does not already hold the

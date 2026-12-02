@@ -22,6 +22,7 @@ import java.util.List;
  *     title-mapping: "唐朝诡事录->唐朝诡事录之西行;国色芳华->锦绣芳华"   # ";" separated
  *     noise-patterns: "regex1;;regex2"  # ";;" separated; empty = built-in default
  *     strict-title: false
+ *     title-search-sources: "migu"      # "," separated; extra channels tried last
  * </pre>
  */
 @Data
@@ -62,6 +63,14 @@ public class DanmuMatchProperties {
      */
     private boolean strictTitle = false;
 
+    /**
+     * Extra title-search channels, in try order, for works the platform
+     * searches cannot resolve: migu, tencent, iqiyi. A channel only runs when
+     * Douban/360/dandan found no play page at all, so it never displaces the
+     * platform searches' own picks.
+     */
+    private List<String> titleSearchSources = new ArrayList<>();
+
     public DanmuMatchProperties() {
     }
 
@@ -70,7 +79,8 @@ public class DanmuMatchProperties {
             @Value("${danmu.match.platform-order:}") String platformOrder,
             @Value("${danmu.match.title-mapping:}") String titleMapping,
             @Value("${danmu.match.noise-patterns:}") String noisePatterns,
-            @Value("${danmu.match.strict-title:false}") boolean strictTitle
+            @Value("${danmu.match.strict-title:false}") boolean strictTitle,
+            @Value("${danmu.match.title-search-sources:}") String titleSearchSources
     ) {
         this.platformOrder = split(platformOrder, ",");
         this.titleMapping = split(titleMapping, ";");
@@ -79,6 +89,7 @@ public class DanmuMatchProperties {
             this.noisePatterns = parsedNoise;
         }
         this.strictTitle = strictTitle;
+        this.titleSearchSources = split(titleSearchSources, ",");
     }
 
     private static List<String> split(String raw, String separator) {

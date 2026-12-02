@@ -105,36 +105,69 @@ public class IqiyiDanmuFetcher extends AbstractDanmuFetcher {
     @Override
     public Map<String, String> getEpisodeUrl(String url) {
         try {
-            String albumId = resolveAlbumId(url);
-            if (albumId == null) return Map.of();
-
-            Map<String, String> map = new LinkedHashMap<>();
-            int page = 1;
-            while (page <= 50) {
-                String api = "https://pcw-api.iqiyi.com/albums/album/avlistinfo?aid="
-                        + albumId + "&page=" + page + "&size=50";
-                String json = restTemplate.getForObject(api, String.class);
-                if (json == null || json.isEmpty()) break;
-                JsonNode data = objectMapper.readTree(json).path("data");
-                JsonNode epsodelist = data.path("epsodelist");
-                if (epsodelist.isArray()) {
-                    for (JsonNode ep : epsodelist) {
-                        // contentType 1 = real episodes; other values are trailers/recaps.
-                        if (ep.path("contentType").asInt() != 1) continue;
-                        String order = ep.path("order").asText();
-                        String pageUrl = ep.path("playUrl").asText();
-                        if (order.isEmpty() || pageUrl.isEmpty()) continue;
-                        map.putIfAbsent(order, absoluteIqiyiUrl(pageUrl));
-                    }
-                }
-                if (!data.path("hasMore").asBoolean(false)) break;
-                page++;
+            Map<String, String> byAlbum = episodeUrlsByAlbum(url);
+            if (!byAlbum.isEmpty()) {
+                return byAlbum;
             }
-            return map;
+            return episodeUrlsByTvId(url);
         } catch (Exception e) {
-            log.warn("Failed to get Iqiyi episode urls: {}", url, e);
+            log.warn("Failed to resolve Iqiyi episode urls for {}: {}", url, String.valueOf(e));
             return Map.of();
         }
+    }
+
+    /**
+     * Per-episode v_&lt;linkId&gt; pages from the series the URL sits in. This is
+     * the only path that can serve a season page or a cover path that carries
+     * no tvId; when the page belongs to no album it answers nothing and the
+     * single-page path below takes over.
+     */
+    private Map<String, String> episodeUrlsByAlbum(String url) throws Exception {
+        String albumId = resolveAlbumId(url);
+        if (albumId == null) return Map.of();
+
+        Map<String, String> map = new LinkedHashMap<>();
+        int page = 1;
+        while (page <= 50) {
+            String api = "https://pcw-api.iqiyi.com/albums/album/avlistinfo?aid="
+                    + albumId + "&page=" + page + "&size=50";
+            String json = restTemplate.getForObject(api, String.class);
+            if (json == null || json.isEmpty()) break;
+            JsonNode data = objectMapper.readTree(json).path("data");
+            JsonNode epsodelist = data.path("epsodelist");
+            if (epsodelist.isArray()) {
+                for (JsonNode ep : epsodelist) {
+                    // contentType 1 = real episodes; other values are trailers/recaps.
+                    if (ep.path("contentType").asInt() != 1) continue;
+                    String order = ep.path("order").asText();
+                    String pageUrl = ep.path("playUrl").asText();
+                    if (order.isEmpty() || pageUrl.isEmpty()) continue;
+                    map.putIfAbsent(order, absoluteIqiyiUrl(pageUrl));
+                }
+            }
+            if (!data.path("hasMore").asBoolean(false)) break;
+            page++;
+        }
+        return map;
+    }
+
+    /**
+     * A page that belongs to no album still names its own video, and both of
+     * this fetcher's link shapes (v_&lt;linkId&gt;.html, ?tvid=&lt;digits&gt;) are
+     * per-episode pages. Answering the page as episode 1 keeps it from the
+     * album list above, which would otherwise hang the whole season on this
+     * one episode's URL.
+     */
+    private Map<String, String> episodeUrlsByTvId(String url) {
+        Matcher linkMatcher = Pattern.compile("v_([0-9a-z]+)\\.html").matcher(url);
+        if (linkMatcher.find()) {
+            return Map.of("1", url);
+        }
+        Matcher tvidMatcher = Pattern.compile("[?&]tvid=(\\d+)").matcher(url);
+        if (tvidMatcher.find()) {
+            return Map.of("1", url);
+        }
+        return Map.of();
     }
 
     private String resolveAlbumId(String url) throws Exception {
@@ -160,6 +193,20 @@ public class IqiyiDanmuFetcher extends AbstractDanmuFetcher {
     }
 
     private String fetchAlbumIdByTvId(String tvId) throws Exception {
+        // The open video-info endpoint answers the tvId with its album directly;
+        // the signed prelw base_info call it replaced now answers "invalid src"
+        // for every request, which left every iqiyi page without an album.
+        String info = restTemplate.getForObject(
+                URI.create("https://pcw-api.iqiyi.com/video/video/baseinfo/" + tvId), String.class);
+        if (info != null && !info.isBlank()) {
+            JsonNode root = objectMapper.readTree(info);
+            if ("A00000".equals(root.path("code").asText())) {
+                String albumId = root.path("data").path("albumId").asText("");
+                if (!albumId.isEmpty()) {
+                    return albumId;
+                }
+            }
+        }
         TreeMap<String, String> params = new TreeMap<>();
         params.put("entity_id", tvId);
         params.put("device_id", "qd5fwuaj4hunxxdgzwkcqmefeb3ww5hx");
