@@ -14,14 +14,13 @@ public class AnalyzerFactory {
 
     /**
      * Build the analyzer pipeline for one analysis job. All analyzers share the
-     * caller's SmartSkipConfig so every threshold honors the user's settings.
+     * caller's SmartSkipConfig and a single FFmpegWrapper, so per-file probes and
+     * chapter reads are reused across modes within one pass.
      */
     public List<MediaFileAnalyzer> createAnalyzers(AnalysisMode mode, boolean isAnime, boolean isMovie,
-                                                   AnalyzerAction action, SmartSkipConfig config) {
+                                                   AnalyzerAction action, SmartSkipConfig config,
+                                                   FFmpegWrapper ffmpegWrapper, SegmentHelper segmentHelper) {
         List<MediaFileAnalyzer> analyzers = new ArrayList<>();
-
-        FFmpegWrapper ffmpegWrapper = new FFmpegWrapper(config.getScanTimeoutSeconds());
-        SegmentHelper segmentHelper = new SegmentHelper(ffmpegWrapper);
 
         boolean ffmpegValid = FFmpegWrapper.isFfmpegAvailable();
         boolean chromaprintValid = ffmpegValid && FFmpegWrapper.isChromaprintMuxerAvailable();

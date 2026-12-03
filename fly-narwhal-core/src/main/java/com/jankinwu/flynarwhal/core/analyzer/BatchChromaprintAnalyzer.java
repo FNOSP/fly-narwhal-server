@@ -64,8 +64,11 @@ public class BatchChromaprintAnalyzer implements MediaFileAnalyzer {
             }
         }
 
-        // 2. Compare episodes
-        // We iterate through unanalyzed episodes and try to find a match against any other episode
+        // 2. Compare every unanalyzed episode against every other episode and keep the
+        // best candidate per episode (upstream IsBetterCandidate). A first-match-wins
+        // loop let whichever partner happened to come first decide the segment, so a
+        // short shared logo could beat the real theme found against another episode.
+        Map<String, Segment> best = new HashMap<>();
         for (int i = 0; i < episodes.size(); i++) {
             QueuedEpisode current = episodes.get(i);
             if (current.isAnalyzed(mode)) continue;
@@ -91,44 +94,80 @@ public class BatchChromaprintAnalyzer implements MediaFileAnalyzer {
                         mode, current.getDuration(), other.getDuration()
                     );
 
-                    Segment seg = result.get(current.getPath());
-                    if (seg == null || !seg.isValid() || seg.getDuration() <= 0) {
-                        continue;
-                    }
-
-                    // Upstream rejects matches longer than the mode maximum: perfect
-                    // whole-window matches are duplicates, not intros/credits. A real
-                    // region a few seconds over the limit must stay distinguishable in
-                    // the logs from "no shared sequence at all" (upstream #1048).
-                    double maxDuration = chromaprintAnalyzer.getMaximumSegmentDuration(current, mode);
-                    if (seg.getDuration() > maxDuration) {
-                        log.debug("Discarding well-correlated {} region between {} and {}: measured {}s exceeds configured maximum {}s",
-                                mode, current.getPath(), other.getPath(), seg.getDuration(), maxDuration);
-                        continue;
-                    }
-
-                    if (mode == AnalysisMode.RECAP) {
-                        // A chromaprint match is only a candidate card: rebuild the
-                        // recap segment from black frames bounded before the intro.
-                        Segment recap = RecapDetectionHelper.buildRecapFromCandidate(
-                                current, seg, config, ffmpegWrapper, recapBlackFrameCache);
-                        if (recap == null || !recap.isValid() || recap.getDuration() <= 0
-                                || recap.getDuration() > maxDuration) {
-                            continue; // try matching against another episode
+                    for (QueuedEpisode side : List.of(current, other)) {
+                        if (side.isAnalyzed(mode)) continue;
+                        Segment candidate = evaluateCandidate(side, result.get(side.getPath()), mode);
+                        if (candidate == null) continue;
+                        Segment saved = best.get(side.getPath());
+                        if (isBetterCandidate(candidate, saved, mode)) {
+                            best.put(side.getPath(), candidate);
                         }
-                        seg = recap;
                     }
-                    log.info("Found {} via Chromaprint for {}: {}-{}", mode, current.getPath(), seg.getStart(), seg.getEnd());
-                    current.setSegment(mode, seg);
-                    current.setAnalyzed(mode, true);
-                    current.setAnalyzerAction(mode, AnalyzerAction.CHROMAPRINT);
-                    break; // Found a match, move to next episode
                 } catch (Exception e) {
                     current.setAnalysisFailed(true);
                     log.error("Error comparing episodes", e);
                 }
             }
         }
+
+        for (QueuedEpisode episode : episodes) {
+            Segment candidate = best.get(episode.getPath());
+            if (candidate == null || episode.isAnalyzed(mode)) continue;
+            log.info("Found {} via Chromaprint for {}: {}-{}", mode, episode.getPath(),
+                    candidate.getStart(), candidate.getEnd());
+            episode.setSegment(mode, candidate);
+            episode.setAnalyzed(mode, true);
+            episode.setAnalyzerAction(mode, AnalyzerAction.CHROMAPRINT);
+        }
+    }
+
+    /**
+     * Validates a shared region for one side of a comparison, rebuilding recap
+     * segments from black frames since a chromaprint match only proves a card exists.
+     */
+    private Segment evaluateCandidate(QueuedEpisode episode, Segment candidate, AnalysisMode mode) {
+        if (candidate == null || !candidate.isValid() || candidate.getDuration() <= 0) {
+            return null;
+        }
+
+        // Upstream rejects matches longer than the mode maximum: perfect whole-window
+        // matches are duplicates, not intros/credits (upstream #1048).
+        double maxDuration = chromaprintAnalyzer.getMaximumSegmentDuration(episode, mode);
+        if (candidate.getDuration() > maxDuration) {
+            log.debug("Discarding well-correlated {} region for {}: measured {}s exceeds configured maximum {}s",
+                    mode, episode.getPath(), candidate.getDuration(), maxDuration);
+            return null;
+        }
+
+        if (mode == AnalysisMode.RECAP) {
+            Segment recap = RecapDetectionHelper.buildRecapFromCandidate(
+                    episode, candidate, config, ffmpegWrapper, recapBlackFrameCache);
+            if (recap == null || !recap.isValid() || recap.getDuration() <= 0
+                    || recap.getDuration() > maxDuration) {
+                return null;
+            }
+            return recap;
+        }
+        return candidate;
+    }
+
+    /**
+     * Longer wins. For Recap, a candidate that starts past the start-snap threshold
+     * beats one that snaps to the episode start, because it found the sting after a
+     * cold open rather than an opening logo at 0:00 (upstream IsBetterCandidate).
+     */
+    private boolean isBetterCandidate(Segment candidate, Segment saved, AnalysisMode mode) {
+        if (saved == null) {
+            return true;
+        }
+        if (mode == AnalysisMode.RECAP) {
+            boolean candidateSnaps = candidate.getStart() <= config.getEndSnapThreshold();
+            boolean savedSnaps = saved.getStart() <= config.getEndSnapThreshold();
+            if (candidateSnaps != savedSnaps) {
+                return !candidateSnaps;
+            }
+        }
+        return candidate.getDuration() > saved.getDuration();
     }
 
     private byte[] getFingerprint(QueuedEpisode episode, AnalysisMode mode) {

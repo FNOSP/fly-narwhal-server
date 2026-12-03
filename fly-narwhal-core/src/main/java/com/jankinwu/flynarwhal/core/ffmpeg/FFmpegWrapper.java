@@ -66,7 +66,7 @@ public class FFmpegWrapper {
     private static final AtomicBoolean CHROMAPRINT_UNAVAILABLE_LOGGED = new AtomicBoolean(false);
 
     /** ffmpeg binary path. Configurable via FLY_NARWHAL_FFMPEG_PATH; defaults to "ffmpeg" on PATH. */
-    private static final String FFMPEG_PATH = System.getenv().getOrDefault("FLY_NARWHAL_FFMPEG_PATH", "ffmpeg");
+    static final String FFMPEG_PATH = System.getenv().getOrDefault("FLY_NARWHAL_FFMPEG_PATH", "ffmpeg");
 
     /**
      * Timeout budget for analysis scans (fingerprint, black frames, black intervals).
@@ -85,12 +85,57 @@ public class FFmpegWrapper {
     /** Per-instance memo of the audio stream ffmpeg's default policy would pick (upstream #1109). */
     private final Map<String, java.util.Optional<Integer>> audioStreamCache = new ConcurrentHashMap<>();
 
+    /** Per-instance chapter memo so an analysis pass probes each file once (upstream #1093). */
+    private final Map<String, List<ChapterInfo>> chapterCache = new ConcurrentHashMap<>();
+
+    /** Hardware args for full-frame scans; empty for VAAPI/QSV, which measured slower. */
+    private final List<String> fullFrameHwAccelArgs;
+
+    /** Hardware args for keyframe-only scans; VAAPI only, because it honours -skip_frame. */
+    private final List<String> keyframeHwAccelArgs;
+
+    /** Whether a failed hardware scan may silently retry in software. */
+    private final boolean hwAccelCpuFallback;
+
+    /**
+     * Set when a scan with hardware decode fails: every later scan of this wrapper runs
+     * in software, so one unsupported codec cannot fail the whole season.
+     */
+    private volatile boolean hwAccelDisabled;
+
     public FFmpegWrapper() {
         this(SmartSkipConfig.DEFAULT_SCAN_TIMEOUT_SECONDS);
     }
 
+    /** Software decode; used by probes and tests that do not exercise hardware decode. */
     public FFmpegWrapper(int scanTimeoutSeconds) {
+        this(scanTimeoutSeconds, "auto", false, true);
+    }
+
+    public FFmpegWrapper(int scanTimeoutSeconds, String hwAccelGpu) {
+        this(scanTimeoutSeconds, hwAccelGpu, true, true);
+    }
+
+    public FFmpegWrapper(int scanTimeoutSeconds, String hwAccelGpu,
+                         boolean hwAccelEnabled, boolean hwAccelCpuFallback) {
         this.scanTimeoutSeconds = scanTimeoutSeconds;
+        this.hwAccelCpuFallback = hwAccelCpuFallback;
+        this.fullFrameHwAccelArgs = HardwareAccelerationDetector.hwAccelArgs(
+                hwAccelGpu, hwAccelEnabled, HardwareAccelerationDetector.ScanKind.FULL_FRAME);
+        this.keyframeHwAccelArgs = HardwareAccelerationDetector.hwAccelArgs(
+                hwAccelGpu, hwAccelEnabled, HardwareAccelerationDetector.ScanKind.KEYFRAME);
+    }
+
+    private List<String> fullFrameHwArgs() {
+        return hwAccelDisabled ? List.of() : fullFrameHwAccelArgs;
+    }
+
+    private List<String> keyframeHwArgs() {
+        return hwAccelDisabled ? List.of() : keyframeHwAccelArgs;
+    }
+
+    private boolean hardwareDecodeEnabled(List<String> args) {
+        return !hwAccelDisabled && !args.isEmpty();
     }
 
     public static boolean isFfmpegAvailable() {
@@ -210,6 +255,14 @@ public class FFmpegWrapper {
             return new int[0];
         }
 
+        // Fingerprints are audio-only (-vn), so hardware video decode never applies.
+        int[] fingerprint = fingerprintOnce(path, start, duration);
+        return fingerprint == null ? new int[0] : fingerprint;
+    }
+
+    /** Returns null when ffmpeg itself failed. */
+    private int[] fingerprintOnce(String path, double start, double duration)
+            throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         command.add(FFMPEG_PATH);
         command.add("-hide_banner");
@@ -281,7 +334,7 @@ public class FFmpegWrapper {
             } else {
                 log.error("FFmpeg exited with code {}", process.exitValue());
             }
-            return new int[0];
+            return null;
         }
 
         byte[] rawBytes = buffer.toByteArray();
@@ -314,9 +367,28 @@ public class FFmpegWrapper {
      *                      count keyframes, which is what the scene-gap heuristics expect
      */
     public List<BlackFrame> detectBlackFrames(String path, TimeRange range, int minimumPercentage, int threshold, int amount, boolean keyframesOnly) throws IOException, InterruptedException {
+        List<String> hwArgs = keyframesOnly ? keyframeHwArgs() : fullFrameHwArgs();
+        List<BlackFrame> frames = detectBlackFramesOnce(path, range, minimumPercentage, threshold, amount, keyframesOnly, hwArgs);
+        if (frames == null && hardwareDecodeEnabled(hwArgs)) {
+            if (!hwAccelCpuFallback) {
+                throw new IOException("Hardware-accelerated black-frame scan failed for " + path
+                        + " and CPU fallback is disabled");
+            }
+            hwAccelDisabled = true;
+            log.warn("Hardware-accelerated black-frame scan failed for {}; retrying in software decode", path);
+            frames = detectBlackFramesOnce(path, range, minimumPercentage, threshold, amount, keyframesOnly, List.of());
+        }
+        return frames == null ? List.of() : frames;
+    }
+
+    /** Returns null when ffmpeg itself failed (so the caller can retry in software). */
+    private List<BlackFrame> detectBlackFramesOnce(String path, TimeRange range, int minimumPercentage,
+                                                   int threshold, int amount, boolean keyframesOnly,
+                                                   List<String> hwArgs) throws IOException, InterruptedException {
         // ffmpeg [-skip_frame nokey -flags2 +fast] -ss {start} -i "{path}" -to {duration} -an -dn -sn -vf "blackframe=amount={amount}:threshold={threshold}" -f null -
         List<String> command = new ArrayList<>();
         command.add(FFMPEG_PATH);
+        command.addAll(hwArgs);
         if (keyframesOnly) {
             command.add("-skip_frame");
             command.add("nokey");
@@ -373,7 +445,10 @@ public class FFmpegWrapper {
             }
         }
 
-        awaitProcess(process, scanTimeoutSeconds, "detectBlackFrames", path);
+        boolean finished = awaitProcess(process, scanTimeoutSeconds, "detectBlackFrames", path);
+        if (!finished || process.exitValue() != 0) {
+            return null;
+        }
         return blackFrames;
     }
 
@@ -399,6 +474,7 @@ public class FFmpegWrapper {
         List<String> command = new ArrayList<>();
         command.add(FFMPEG_PATH);
         command.add("-hide_banner");
+        command.addAll(fullFrameHwArgs());
         command.add("-ss");
         command.add(String.valueOf(range.getStart()));
         command.add("-skip_frame");
@@ -651,6 +727,7 @@ public class FFmpegWrapper {
         command.add("-hide_banner");
         // No -loglevel error here: showinfo logs pts_time at info level, and an
         // error-level command silently returned an empty keyframe list.
+        command.addAll(fullFrameHwArgs());
         command.add("-ss");
         command.add(String.valueOf(range.getStart()));
         command.add("-i");
@@ -814,6 +891,10 @@ public class FFmpegWrapper {
     }
 
     public List<ChapterInfo> getChapters(String path) throws IOException, InterruptedException {
+        List<ChapterInfo> cached = chapterCache.get(path);
+        if (cached != null) {
+            return cached;
+        }
         ProcessBuilder pb = new ProcessBuilder(FFMPEG_PATH, "-i", path);
         pb.redirectErrorStream(true);
         Process process = pb.start();
@@ -847,6 +928,7 @@ public class FFmpegWrapper {
             }
         }
         awaitProcess(process, SmartSkipConfig.PROBE_TIMEOUT_SECONDS, "getChapters", path);
+        chapterCache.put(path, chapters);
         return chapters;
     }
 

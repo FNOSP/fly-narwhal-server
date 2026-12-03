@@ -38,6 +38,7 @@ class FFmpegWrapperScanTest {
 
     static Path vp9Clip;
     static Path h264Clip;
+    static Path mixedClip;
 
     @BeforeAll
     static void generateFixtures() throws Exception {
@@ -60,6 +61,16 @@ class FFmpegWrapperScanTest {
                 "-t", "6", "-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p", h264Clip.toString());
 
         assumeTrue(Files.size(vp9Clip) > 0 && Files.size(h264Clip) > 0, "fixture generation produced no file");
+
+        // 3s blue followed by 3s black, keyframe every second: a scan must find the
+        // black run identically in software and with hardware decode.
+        mixedClip = tempDir.resolve("mixed.mp4");
+        run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=blue:s=64x64:r=10:d=3",
+                "-f", "lavfi", "-i", "color=c=black:s=64x64:r=10:d=3",
+                "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+                "-map", "[v]", "-c:v", "libx264", "-g", "10", "-pix_fmt", "yuv420p",
+                mixedClip.toString());
     }
 
     @Test
@@ -122,6 +133,26 @@ class FFmpegWrapperScanTest {
 
         List<Double> keyframes = wrapper.detectKeyframes(forged.toString(), new TimeRange(0, 4));
         assertFalse(keyframes.contains(1.0), "a title tag forged a keyframe at 1s");
+    }
+
+    @Test
+    void hardwareDecodedScanFindsTheSameBlackFrames() throws Exception {
+        boolean videoToolbox = HardwareAccelerationDetector.detect().devices().stream()
+                .anyMatch(d -> "videotoolbox".equals(d.preferredMethod()) && d.available());
+        assumeTrue(videoToolbox, "no usable VideoToolbox decoder on this machine");
+
+        TimeRange range = new TimeRange(0, 6);
+        List<BlackFrame> software = new FFmpegWrapper().detectBlackFrames(
+                mixedClip.toString(), range, 85, 28, 0, false);
+        List<BlackFrame> hardware = new FFmpegWrapper(60, "auto", true, true).detectBlackFrames(
+                mixedClip.toString(), range, 85, 28, 0, false);
+
+        assertEquals(software.size(), hardware.size(),
+                "hardware decode changed the number of black frames");
+        for (int i = 0; i < software.size(); i++) {
+            assertEquals(software.get(i).getTime(), hardware.get(i).getTime(), 0.15);
+        }
+        assertFalse(hardware.isEmpty(), "the clip has a 3s black run");
     }
 
     private static boolean hasEncoder(String name) throws Exception {

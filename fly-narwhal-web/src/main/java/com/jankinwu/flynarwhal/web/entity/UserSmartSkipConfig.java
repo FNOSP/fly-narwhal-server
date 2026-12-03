@@ -81,6 +81,15 @@ public class UserSmartSkipConfig {
     /** ffmpeg analysis scan timeout in seconds; 0 disables the limit, null uses the default. */
     private Integer scanTimeoutSeconds;
 
+    /** Hardware decode setting for analysis scans; null uses the config default ("auto"). */
+    private String hwAccel;
+
+    /** Whether hardware decode is enabled; null uses the config default. */
+    private Boolean hwAccelEnabled;
+
+    /** Whether a scan falls back to software when the GPU cannot decode the format. */
+    private Boolean hwAccelCpuFallback;
+
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 
@@ -136,7 +145,10 @@ public class UserSmartSkipConfig {
                 .adjustWindowInward(adjustWindowInward != null ? adjustWindowInward : defaults.getAdjustWindowInward())
                 .adjustWindowOutward(adjustWindowOutward != null ? adjustWindowOutward : defaults.getAdjustWindowOutward())
                 .animeDetection(animeDetection != null ? animeDetection : defaults.isAnimeDetection())
-                .scanTimeoutSeconds(scanTimeoutSeconds != null ? scanTimeoutSeconds : defaults.getScanTimeoutSeconds());
+                .scanTimeoutSeconds(scanTimeoutSeconds != null ? scanTimeoutSeconds : defaults.getScanTimeoutSeconds())
+                .hwAccel(hwAccel != null ? hwAccel : defaults.getHwAccel())
+                .hwAccelEnabled(hwAccelEnabled != null ? hwAccelEnabled : defaults.isHwAccelEnabled())
+                .hwAccelCpuFallback(hwAccelCpuFallback != null ? hwAccelCpuFallback : defaults.isHwAccelCpuFallback());
         return builder.build().upgradeLegacyChapterDefaults();
     }
 
@@ -193,6 +205,9 @@ public class UserSmartSkipConfig {
         entity.setAdjustWindowOutward(config.getAdjustWindowOutward());
         entity.setAnimeDetection(config.isAnimeDetection());
         entity.setScanTimeoutSeconds(config.getScanTimeoutSeconds());
+        entity.setHwAccel(config.getHwAccel());
+        entity.setHwAccelEnabled(config.isHwAccelEnabled());
+        entity.setHwAccelCpuFallback(config.isHwAccelCpuFallback());
         return entity;
     }
 }

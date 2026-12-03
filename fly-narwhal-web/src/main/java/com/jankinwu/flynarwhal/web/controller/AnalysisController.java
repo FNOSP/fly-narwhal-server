@@ -52,6 +52,36 @@ public class AnalysisController {
         }
     }
 
+    /**
+     * GPUs the server can decode with, and the GPU the default "auto" selection
+     * currently resolves to. The settings dialog renders this list so the user can
+     * pick a specific GPU.
+     */
+    @GetMapping("/hardware-acceleration")
+    public Result<java.util.Map<String, Object>> getHardwareAcceleration() {
+        try {
+            com.jankinwu.flynarwhal.core.ffmpeg.HardwareAccelerationDetector.Result detection =
+                    com.jankinwu.flynarwhal.core.ffmpeg.HardwareAccelerationDetector.detect();
+            java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("resolvedGpu", detection.resolvedGpu());
+            data.put("devices", detection.devices().stream()
+                    .map(d -> java.util.Map.<String, Object>of(
+                            "id", d.id(),
+                            "name", d.name(),
+                            "vendor", d.vendor(),
+                            "discrete", d.discrete(),
+                            "available", d.available(),
+                            "methods", d.methods(),
+                            "preferredMethod", d.preferredMethod(),
+                            "reason", d.reason() == null ? "" : d.reason()))
+                    .toList());
+            return Result.success(data);
+        } catch (Exception e) {
+            log.error("Error detecting hardware acceleration", e);
+            return Result.error("Error: " + e.getMessage());
+        }
+    }
+
     @GetMapping("/status")
     public Result<AnalysisStatus> getStatus(
             @RequestParam(defaultValue = "SEASON") String type,

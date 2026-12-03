@@ -141,10 +141,9 @@ class DatabaseMigrationRunnerTest {
     }
 
     /**
-     * A dev NAS that ran a 2.1.1-2.1.4 build records a version above this release,
-     * and the runner refuses to touch a database newer than the app. Those installs
-     * have to be wiped and reinstalled — which is what shipping one consolidated
-     * 2.1.0 costs, since the intermediate versions were never released.
+     * A database recorded above this release must be left alone: the runner refuses
+     * to touch a database newer than the app, so those installs are wiped and
+     * reinstalled instead.
      */
     @Test
     void leavesADatabaseRecordedAboveThisReleaseAlone() throws Exception {
@@ -152,12 +151,12 @@ class DatabaseMigrationRunnerTest {
         JdbcTemplate jdbc = jdbc(ds);
         recordVersion(jdbc, "2.0.0");
         new DatabaseMigrationRunner(ds).run(null);
-        jdbc.update("UPDATE DB_VERSION SET version='2.1.3' WHERE id=1");
+        jdbc.update("UPDATE DB_VERSION SET version='2.2.1' WHERE id=1");
         jdbc.update("ALTER TABLE THUMBNAIL_TASKS DROP COLUMN ERROR_CODE");
 
         new DatabaseMigrationRunner(ds).run(null);
 
-        assertEquals("2.1.3", version(jdbc));
+        assertEquals("2.2.1", version(jdbc));
         assertTrue(!hasColumn(jdbc, "THUMBNAIL_TASKS", "error_code"),
                 "a database newer than the app must not be migrated");
     }

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.jankinwu.flynarwhal.core.analyzer.AnalyzerFactory;
 import com.jankinwu.flynarwhal.core.analyzer.MediaFileAnalyzer;
+import com.jankinwu.flynarwhal.core.analyzer.SegmentHelper;
 import com.jankinwu.flynarwhal.core.data.*;
 import com.jankinwu.flynarwhal.core.dto.request.EpisodeDetailRequest;
 import com.jankinwu.flynarwhal.core.dto.response.EpisodeSegmentsResponse;
@@ -335,12 +336,20 @@ public class AnalysisService {
             }
         }
 
+        // One wrapper per pass: VP9/audio/chapter probes and the hardware-decode
+        // fallback state are shared by every mode.
+        FFmpegWrapper ffmpegWrapper = new FFmpegWrapper(
+                config.getScanTimeoutSeconds(), config.getHwAccel(),
+                config.isHwAccelEnabled(), config.isHwAccelCpuFallback());
+        SegmentHelper segmentHelper = new SegmentHelper(ffmpegWrapper);
+
         for (AnalysisMode mode : AnalysisMode.values()) {
             if (!isModeEnabled(mode, config)) {
                 log.info("Skipping disabled analysis mode {}", mode);
                 continue;
             }
-            List<MediaFileAnalyzer> analyzers = analyzerFactory.createAnalyzers(mode, isAnime, isMovie, action, config);
+            List<MediaFileAnalyzer> analyzers = analyzerFactory.createAnalyzers(
+                    mode, isAnime, isMovie, action, config, ffmpegWrapper, segmentHelper);
             runAnalyzers(analyzers, analyzable, mode);
         }
     }
