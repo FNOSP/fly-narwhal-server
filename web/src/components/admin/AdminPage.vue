@@ -792,6 +792,11 @@ function confirmDisableLegacy() {
     margin-top: 6px;
 }
 
+.adpage__form-actions .btn {
+    padding: 7px 18px;
+    font-size: 14px;
+}
+
 .overlay {
     position: fixed;
     inset: 0;
