@@ -4,5 +4,9 @@
         "run-as": "package"
     },
     "username": "FlyNarwhalDev",
-    "groupname": "FlyNarwhalDev"
+    "groupname": "FlyNarwhalDev",
+    "join-groups":
+    [
+        "render"
+    ]
 }
