@@ -4,9 +4,11 @@
 # 用法：
 #   fnosAppCenter/build-fpk.sh [--package DIR] [--arch amd64|arm64] [--platform x86|arm]
 #                              [--bin-dir DIR] [--authx FILE] [--out-dir DIR]
+#                              [--key FILE] [--cert FILE] [--nosign]
 #                              [--fnpack FILE] [--skip-check] [--wb FILE]
 #
 # 产物：<out-dir>/<appname>.<arch>.<version>.fpk（版本号取自 manifest）
+# 正式包必须用开发者证书签名（--key/--cert）；--nosign 只生成本地调试包，不能提交上架。
 # --package 指定其它应用目录（例如从生产包复制出的 -dev 包），默认 App.Native.flyNarwhalServer
 # 开发版（应用名 FlyNarwhalDev，可与正式版同时安装）请直接用 build-fpk-dev.sh。
 set -euo pipefail
@@ -16,7 +18,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PKG_DIR="${SCRIPT_DIR}/App.Native.flyNarwhalServer"
 TOOLS_DIR="${SCRIPT_DIR}/.tools"
 
-FNPACK_VERSION="1.2.3"
+FNPACK_VERSION="1.3.3"
 FNPACK_BASE_URL="https://static2.fnnas.com/fnpack"
 
 case "$(uname -s)" in
@@ -29,6 +31,11 @@ case "$(uname -m)" in
   x86_64|amd64) HOST_ARCH=amd64 ;;
   *) echo "unsupported host arch: $(uname -m)" >&2; exit 1 ;;
 esac
+# 官方下载文件名与 HOST_ARCH 不完全一致：Linux arm64 的 fnpack 叫 ...-linux-arm。
+case "${OS}-${HOST_ARCH}" in
+  linux-arm64) FNPACK_ARCH=arm ;;
+  *) FNPACK_ARCH="${HOST_ARCH}" ;;
+esac
 
 PACKAGE_DIR=""
 ARCH="${HOST_ARCH}"
@@ -38,6 +45,9 @@ AUTHX=""
 WB=""
 OUT_DIR="${REPO_ROOT}/dist/fpk"
 FNPACK_BIN=""
+SIGN_KEY=""
+SIGN_CERT=""
+NOSIGN=false
 SKIP_CHECK=false
 
 while [ $# -gt 0 ]; do
@@ -49,12 +59,30 @@ while [ $# -gt 0 ]; do
     --authx) AUTHX="$2"; shift 2 ;;
     --wb) WB="$2"; shift 2 ;;
     --out-dir) OUT_DIR="$2"; shift 2 ;;
+    --key) SIGN_KEY="$2"; shift 2 ;;
+    --cert) SIGN_CERT="$2"; shift 2 ;;
+    --nosign) NOSIGN=true; shift ;;
     --fnpack) FNPACK_BIN="$2"; shift 2 ;;
     --skip-check) SKIP_CHECK=true; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
+
+if [ "${NOSIGN}" = true ] && { [ -n "${SIGN_KEY}" ] || [ -n "${SIGN_CERT}" ]; }; then
+  echo "--nosign cannot be combined with --key/--cert" >&2; exit 1
+fi
+if [ "${NOSIGN}" = false ]; then
+  [ -n "${SIGN_KEY}" ] && [ -n "${SIGN_CERT}" ] || {
+    echo "正式包必须签名：提供 --key 和 --cert，或显式 --nosign 生成本地调试包" >&2
+    exit 1
+  }
+  [ -r "${SIGN_KEY}" ] || { echo "developer key not readable: ${SIGN_KEY}" >&2; exit 1; }
+  [ -r "${SIGN_CERT}" ] || { echo "developer certificate not readable: ${SIGN_CERT}" >&2; exit 1; }
+  # 下面会 cd 到临时目录，先把签名材料转成绝对路径。
+  SIGN_KEY="$(cd "$(dirname "${SIGN_KEY}")" && pwd)/$(basename "${SIGN_KEY}")"
+  SIGN_CERT="$(cd "$(dirname "${SIGN_CERT}")" && pwd)/$(basename "${SIGN_CERT}")"
+fi
 
 case "${ARCH}" in
   amd64) [ -n "${PLATFORM}" ] || PLATFORM=x86 ;;
@@ -103,14 +131,14 @@ resolve_fnpack() {
     return
   fi
   # 各平台二进制随仓库一起提供，构建机不需要联网下载。
-  local vendored="${SCRIPT_DIR}/fnpack-${FNPACK_VERSION}-${OS}-${HOST_ARCH}"
+  local vendored="${SCRIPT_DIR}/fnpack-${FNPACK_VERSION}-${OS}-${FNPACK_ARCH}"
   if [ -x "${vendored}" ]; then
     echo "${vendored}"
     return
   fi
-  local cached="${TOOLS_DIR}/fnpack-${FNPACK_VERSION}-${OS}-${HOST_ARCH}"
+  local cached="${TOOLS_DIR}/fnpack-${FNPACK_VERSION}-${OS}-${FNPACK_ARCH}"
   if [ ! -x "${cached}" ]; then
-    local url="${FNPACK_BASE_URL}/fnpack-${FNPACK_VERSION}-${OS}-${HOST_ARCH}"
+    local url="${FNPACK_BASE_URL}/fnpack-${FNPACK_VERSION}-${OS}-${FNPACK_ARCH}"
     mkdir -p "${TOOLS_DIR}"
     echo "downloading fnpack ${FNPACK_VERSION}: ${url}" >&2
     curl -fsSL -o "${cached}" "${url}"
@@ -158,11 +186,26 @@ done
 
 # 3. fnpack build
 echo "fnpack: ${FNPACK}"
-( cd "${WORK_DIR}" && "${FNPACK}" build )
+FNPACK_ARGS=()
+if [ "${NOSIGN}" = true ]; then
+  echo "WARN: --nosign, building an unsigned package for local debugging only" >&2
+  FNPACK_ARGS+=(--nosign)
+else
+  FNPACK_ARGS+=(--key "${SIGN_KEY}" --cert "${SIGN_CERT}")
+fi
+( cd "${WORK_DIR}" && "${FNPACK}" build "${FNPACK_ARGS[@]}" )
 
 FPK_IN="${WORK_DIR}/${APPNAME}.fpk"
 [ -f "${FPK_IN}" ] || FPK_IN="$(find "${WORK_DIR}" -maxdepth 1 -name '*.fpk' | head -n 1)"
 [ -f "${FPK_IN}" ] || { echo "fnpack did not produce an .fpk in ${WORK_DIR}" >&2; ls -la "${WORK_DIR}" >&2; exit 1; }
+
+# 签名包应带上 META-INF；缺失说明 fnpack 静默跳过了签名，不能发布。
+if [ "${NOSIGN}" = false ]; then
+  tar -tzf "${FPK_IN}" | grep -q 'META-INF/developer.crt' || {
+    echo "signed package is missing META-INF/developer.crt: ${FPK_IN}" >&2
+    exit 1
+  }
+fi
 
 # 4. 按旧 CI 的命名规则落盘：App.Native.flyNarwhalServer.<arch>.<version dots->underscores>.fpk
 mkdir -p "${OUT_DIR}"

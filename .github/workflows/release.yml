@@ -170,10 +170,30 @@ jobs:
           echo "NAME=${NAME}" >> $GITHUB_ENV
           echo "VERSION=${VERSION}" >> $GITHUB_ENV
 
+      # fnOS 上架要求用开发者证书签名安装包（fnpack >= 1.3.3）。证书材料只从
+      # secrets 解到 $RUNNER_TEMP，不写进工作区；私钥不入库、不打印。
+      - name: Prepare fnOS developer certificate
+        env:
+          FNOS_DEV_KEY_B64: ${{ secrets.FNOS_DEV_KEY_B64 }}
+          FNOS_DEV_CERT_B64: ${{ secrets.FNOS_DEV_CERT_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FNOS_DEV_KEY_B64}" ] || [ -z "${FNOS_DEV_CERT_B64}" ]; then
+            echo "::error::FNOS_DEV_KEY_B64 / FNOS_DEV_CERT_B64 secrets are not configured"
+            exit 1
+          fi
+          umask 077
+          SIGN_DIR="$RUNNER_TEMP/fnos-signing"
+          mkdir -p "$SIGN_DIR"
+          printf '%s' "$FNOS_DEV_KEY_B64" | base64 -d > "$SIGN_DIR/developer.key"
+          printf '%s' "$FNOS_DEV_CERT_B64" | base64 -d > "$SIGN_DIR/developer.crt"
+          chmod 600 "$SIGN_DIR/developer.key" "$SIGN_DIR/developer.crt"
+          echo "FNOS_SIGN_DIR=$SIGN_DIR" >> "$GITHUB_ENV"
+
       - name: Build fnOS package (fpk)
         run: |
           set -euo pipefail
-          # build-fpk.sh downloads fnpack 1.2.3 for this host and packs app/server/
+          # build-fpk.sh downloads fnpack 1.3.3 for this host and packs app/server/
           # from the native output. A Linux runner needs no root: fnpack's rpcbroker
           # shortcut only applies on a real fnOS device.
           if [ "${{ matrix.arch }}" = "arm64" ]; then
@@ -187,6 +207,8 @@ jobs:
             --bin-dir fly-narwhal-web/build/native/nativeCompile \
             --authx "fly-narwhal-web/build/generated-resources/authx-verifier/native/authx/linux-${{ matrix.arch }}/flynarwhal-authx" \
             --wb "fly-narwhal-web/build/generated-resources/whitebox/native/wb/linux-${{ matrix.arch }}/flynarwhal-wb" \
+            --key "$FNOS_SIGN_DIR/developer.key" \
+            --cert "$FNOS_SIGN_DIR/developer.crt" \
             --out-dir dist/fpk
 
       - name: Generate checksums
