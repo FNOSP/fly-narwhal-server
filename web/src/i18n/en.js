@@ -749,6 +749,7 @@ export default {
         legacyRequests24h: 'Legacy-auth requests (24h)',
         legacyToggle: 'Allow legacy authorization (for un-upgraded clients)',
         legacyDisableWarning: 'Turning this off disconnects every client still using legacy authorization. Continue?',
+        legacyDisableTitle: 'Disable legacy authorization',
         tabCodes: 'Codes',
         tabAccess: 'Access log',
         codesTitle: 'Authorization codes',

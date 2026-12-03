@@ -40,6 +40,10 @@ const statusTarget = ref(null)
 // Scope confirmation: every switch asks, since it changes what the client may do.
 const scopeTarget = ref(null)
 
+// Legacy toggle confirmation: only closing asks, since re-enabling restores access.
+const legacyTarget = ref(null)
+const legacyCheckbox = ref(null)
+
 const expiryOptions = computed(() => [
     { value: '7', label: t.value.admin.expiry7 },
     { value: '30', label: t.value.admin.expiry30 },
@@ -181,9 +185,22 @@ function closeOnce() {
 
 const toggleLegacy = () => run(async () => {
     const next = !(overview.value && overview.value.legacyAuthEnabled)
-    if (!next && !window.confirm(t.value.admin.legacyDisableWarning)) return
-    await api.setLegacyAuth(next)
+    if (!next) {
+        legacyTarget.value = true
+        return
+    }
+    await api.setLegacyAuth(true)
 })
+
+function cancelDisableLegacy() {
+    legacyTarget.value = null
+    // The native click already flipped the checkbox; put it back so the UI matches the real state.
+    if (legacyCheckbox.value) legacyCheckbox.value.checked = true
+}
+
+function confirmDisableLegacy() {
+    run(() => api.setLegacyAuth(false)).then(() => { legacyTarget.value = null })
+}
 </script>
 
 <template>
@@ -232,7 +249,7 @@ const toggleLegacy = () => run(async () => {
                         <span class="adpage__stat-label">{{ t.admin.legacyRequests24h }}（{{ overview.legacyDistinctIps24h }} IP）</span>
                     </div>
                     <label class="adpage__legacy">
-                        <input type="checkbox" :checked="overview.legacyAuthEnabled" @change="toggleLegacy" />
+                        <input ref="legacyCheckbox" type="checkbox" :checked="overview.legacyAuthEnabled" @change="toggleLegacy" />
                         <span>{{ t.admin.legacyToggle }}</span>
                     </label>
                 </section>
@@ -442,6 +459,28 @@ const toggleLegacy = () => run(async () => {
                                 <button class="btn" :class="scopeTarget.scope === 'READ_ONLY' ? 'btn-primary' : 'adpage__danger-btn'" type="button"
                                     @click="run(() => api.setScope(scopeTarget.id, scopeTarget.scope === 'READ_ONLY' ? 'READ_WRITE' : 'READ_ONLY')).then(() => { scopeTarget = null })">
                                     {{ scopeTarget.scope === 'READ_ONLY' ? t.admin.makeReadWrite : t.admin.makeReadOnly }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </Transition>
+        </Teleport>
+
+        <!-- Legacy authorization disable confirmation -->
+        <Teleport to="body">
+            <Transition name="modal">
+                <div v-if="legacyTarget" class="overlay" @click.self="cancelDisableLegacy">
+                    <div class="modal" role="dialog" aria-modal="true">
+                        <header class="modal__head">
+                            <h2 class="modal__title">{{ t.admin.legacyDisableTitle }}</h2>
+                        </header>
+                        <div class="modal__body">
+                            <p class="modal__desc">{{ t.admin.legacyDisableWarning }}</p>
+                            <div class="adpage__form-actions">
+                                <button class="btn" type="button" @click="cancelDisableLegacy">{{ t.admin.cancel }}</button>
+                                <button class="btn adpage__danger-btn" type="button" @click="confirmDisableLegacy">
+                                    {{ t.admin.legacyDisableTitle }}
                                 </button>
                             </div>
                         </div>

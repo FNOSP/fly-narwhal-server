@@ -752,6 +752,7 @@ export default {
         legacyRequests24h: '近 24 小時舊版授權方式存取',
         legacyToggle: '允許舊版授權方式（相容未升級用戶端）',
         legacyDisableWarning: '關閉後，所有仍在使用舊版授權方式的用戶端將無法連線。確認關閉？',
+        legacyDisableTitle: '關閉舊版授權方式',
         tabCodes: '授權碼',
         tabAccess: '存取記錄',
         codesTitle: '授權碼清單',

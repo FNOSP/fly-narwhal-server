@@ -752,6 +752,7 @@ export default {
         legacyRequests24h: '近 24 小时旧版授权方式访问',
         legacyToggle: '允许旧版授权方式（兼容未升级客户端）',
         legacyDisableWarning: '关闭后，所有仍在使用旧版授权方式的客户端将无法连接。确认关闭？',
+        legacyDisableTitle: '关闭旧版授权方式',
         tabCodes: '授权码',
         tabAccess: '访问记录',
         codesTitle: '授权码列表',
