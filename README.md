@@ -150,12 +150,15 @@ docker compose -f docker-compose.nvidia.yml up -d
 - [fly-narwhal-sdk-flutter](https://github.com/Jankin-Wu/fly-narwhal-sdk-flutter) — Flutter / Dart 客户端。
 - [fly-narwhal-sdk-nodejs](https://github.com/Jankin-Wu/fly-narwhal-sdk-nodejs) — Node.js / TypeScript 客户端。
 
+两套 SDK 只包含**飞鲸服务端自身**的 `/api/**` 接口（版本、授权码、智能分析、弹幕、缩略图等），
+不包含飞牛影视（fnOS）媒体接口，也不包含其 Authx / Signx 签名。需要媒体库、条目、播放等
+飞牛影视接口时，请直接调用 NAS 上的飞牛媒体 API。
+
 ### 地址与授权码
 
-初始化时需要提供三个运行时参数：
+初始化时需要提供两个运行时参数：
 
-- `baseUrl`：媒体 API 地址，按实际部署填写，例如 `http://<host>:5666`。
-- `serverBaseUrl`：`/api/**` 服务端地址，按实际部署填写，例如 `http://<host>:5365`；与媒体 API 同源时可省略。
+- `serverBaseUrl`：飞鲸服务端地址，按实际部署填写，例如 `http://<host>:5365`。
 - `authCode`：运行时提供的 FNK2 授权码。
 
 ### Flutter
@@ -177,7 +180,6 @@ import 'package:flynarwhal_sdk/flynarwhal_sdk.dart';
 
 final client = await FlyNarwhalClient.create(
   SdkConfig(
-    baseUrl: 'http://<host>:5666',
     serverBaseUrl: 'http://<host>:5365',
     authCode: 'FNK2_...',
   ),
@@ -206,7 +208,6 @@ const { FlyNarwhalClient } = require('@flynarwhal/sdk');
 
 async function main() {
   const client = await FlyNarwhalClient.create({
-    baseUrl: 'http://<host>:5666',
     serverBaseUrl: 'http://<host>:5365',
     authCode: 'FNK2_...',
   });
@@ -224,10 +225,12 @@ main();
 |---|---|
 | 版本 | `client.server.getVersion()` |
 | 激活 / 授权信息 | `client.server.activate(...)`、`client.server.me()` |
-| 媒体库列表 | `client.media.mediaDbList()` |
-| 条目列表 | `client.media.itemList(...)` |
-| 播放信息 / 流列表 / 播放地址 | `client.media.playInfo(...)`、`client.media.streamList(...)`、`client.media.playVideo(...)` |
-| 通用请求 | `client.media.request(...)` |
+| 智能分析 | `client.analysis.status(...)`、`client.analysis.segments(...)` |
+| 智能跳过配置 | `client.analysis.getSmartSkipConfig(...)`、`client.analysis.saveSmartSkipConfig(...)` |
+| 硬件加速 | `client.analysis.hardwareAcceleration()` |
+| 弹幕 | `client.danmu.getDanmaku(...)` |
+| 缩略图 | `client.server.request('/api/analysis/thumbnails/status', ...)`、`client.server.requestBytes('/api/analysis/thumbnails/sprite', ...)` |
+| 通用 `/api` 请求 | `client.server.request(...)`、`client.server.requestBytes(...)` |
 
 ### 编译模式
 
