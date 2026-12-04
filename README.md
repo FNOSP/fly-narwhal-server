@@ -143,6 +143,101 @@ docker compose -f docker-compose.nvidia.yml build
 docker compose -f docker-compose.nvidia.yml up -d
 ```
 
+## 使用 SDK 调用服务端
+
+官方提供两套 SDK，可直接作为 git 依赖引用：
+
+- [fly-narwhal-sdk-flutter](https://github.com/Jankin-Wu/fly-narwhal-sdk-flutter) — Flutter / Dart 客户端。
+- [fly-narwhal-sdk-nodejs](https://github.com/Jankin-Wu/fly-narwhal-sdk-nodejs) — Node.js / TypeScript 客户端。
+
+### 地址与授权码
+
+初始化时需要提供三个运行时参数：
+
+- `baseUrl`：媒体 API 地址，按实际部署填写，例如 `http://<host>:5666`。
+- `serverBaseUrl`：`/api/**` 服务端地址，按实际部署填写，例如 `http://<host>:5365`；与媒体 API 同源时可省略。
+- `authCode`：运行时提供的 FNK2 授权码。
+
+### Flutter
+
+在 `pubspec.yaml` 中引用：
+
+```yaml
+dependencies:
+  flynarwhal_sdk:
+    git:
+      url: https://github.com/Jankin-Wu/fly-narwhal-sdk-flutter.git
+      ref: master
+```
+
+最小调用：
+
+```dart
+import 'package:flynarwhal_sdk/flynarwhal_sdk.dart';
+
+final client = await FlyNarwhalClient.create(
+  SdkConfig(
+    baseUrl: 'http://<host>:5666',
+    serverBaseUrl: 'http://<host>:5365',
+    authCode: 'FNK2_...',
+  ),
+);
+
+print(await client.server.getVersion());
+client.close();
+```
+
+### Node.js
+
+在 `package.json` 中引用（要求 Node.js 18 及以上）：
+
+```json
+{
+  "dependencies": {
+    "@flynarwhal/sdk": "git+https://github.com/Jankin-Wu/fly-narwhal-sdk-nodejs.git"
+  }
+}
+```
+
+最小调用：
+
+```js
+const { FlyNarwhalClient } = require('@flynarwhal/sdk');
+
+async function main() {
+  const client = await FlyNarwhalClient.create({
+    baseUrl: 'http://<host>:5666',
+    serverBaseUrl: 'http://<host>:5365',
+    authCode: 'FNK2_...',
+  });
+
+  console.log(await client.server.getVersion());
+  client.close();
+}
+
+main();
+```
+
+### 常用能力
+
+| 能力 | Flutter / Node.js |
+|---|---|
+| 版本 | `client.server.getVersion()` |
+| 激活 / 授权信息 | `client.server.activate(...)`、`client.server.me()` |
+| 媒体库列表 | `client.media.mediaDbList()` |
+| 条目列表 | `client.media.itemList(...)` |
+| 播放信息 / 流列表 / 播放地址 | `client.media.playInfo(...)`、`client.media.streamList(...)`、`client.media.playVideo(...)` |
+| 通用请求 | `client.media.request(...)` |
+
+### 编译模式
+
+两套 SDK 默认都是 **release** 编译，dev 需要显式指定：
+
+- Flutter：默认 release；dev 使用 `flutter run -d macos --dart-define=FLY_SDK_MODE=dev`。
+- Node.js：`npm install` 默认按 release 构建；dev 使用 `FLY_SDK_MODE=dev npm install` 或 `npm run build:dev`。
+
+release 需要白盒程序，dev 不需要。release 目前支持 macOS / Windows / Linux 桌面端；其他平台请使用 dev 模式。
+
 ## 🙏 特别感谢
 本项目参考或使用了以下开源项目：
 - [intro-skipper](https://github.com/intro-skipper/intro-skipper) - 自动检测并跳过片头/片尾字幕的 Jellyfin 插件。
