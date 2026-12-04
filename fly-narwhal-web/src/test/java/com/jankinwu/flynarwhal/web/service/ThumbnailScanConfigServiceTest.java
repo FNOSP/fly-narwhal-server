@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -74,17 +75,51 @@ class ThumbnailScanConfigServiceTest {
     }
 
     @Test
-    void enablingRequiresValidCronAndDirectories() {
-        when(mapper.selectById(ThumbnailScanConfig.SINGLETON_ID)).thenReturn(existingRow());
+    void rejectsMissingOrInvalidCronRegardlessOfEnabled() {
+        ThumbnailScanConfig row = existingRow();
+        when(mapper.selectById(ThumbnailScanConfig.SINGLETON_ID)).thenReturn(row);
 
-        assertThrows(IllegalArgumentException.class,
+        IllegalArgumentException enabledEmpty = assertThrows(IllegalArgumentException.class,
                 () -> service.save(true, "", List.of("/vol1/media")));
+        assertEquals("cron expression is required", enabledEmpty.getMessage());
+        IllegalArgumentException disabledEmpty = assertThrows(IllegalArgumentException.class,
+                () -> service.save(false, "   ", null));
+        assertEquals("cron expression is required", disabledEmpty.getMessage());
         assertThrows(IllegalArgumentException.class,
                 () -> service.save(true, "every morning", List.of("/vol1/media")));
         assertThrows(IllegalArgumentException.class,
+                () -> service.save(false, "every morning", List.of("/vol1/media")));
+
+        assertEquals(Boolean.FALSE, row.getEnabled());
+        assertNull(row.getCronExpression());
+        assertNull(row.getScanDirs());
+        verify(mapper, never()).insert(any(ThumbnailScanConfig.class));
+        verify(mapper, never()).updateById(any(ThumbnailScanConfig.class));
+        verify(publisher, never()).publishEvent(any(ThumbnailScanConfigChangedEvent.class));
+    }
+
+    @Test
+    void enablingRequiresDirectoriesAfterValidCron() {
+        when(mapper.selectById(ThumbnailScanConfig.SINGLETON_ID)).thenReturn(existingRow());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> service.save(true, "0 0 3 * * ?", List.of()));
-        // disabled configs may stay empty
-        assertNotNull(service.save(false, null, null));
+        assertEquals("at least one scan directory is required", error.getMessage());
+        verify(mapper, never()).updateById(any(ThumbnailScanConfig.class));
+        verify(publisher, never()).publishEvent(any(ThumbnailScanConfigChangedEvent.class));
+    }
+
+    @Test
+    void disabledConfigWithValidCronAndNoDirectoriesSaves() {
+        ThumbnailScanConfig row = existingRow();
+        when(mapper.selectById(ThumbnailScanConfig.SINGLETON_ID)).thenReturn(row);
+
+        ThumbnailScanConfig saved = service.save(false, "0 0 3 * * ?", null);
+
+        assertFalse(saved.getEnabled());
+        assertEquals("0 0 3 * * ?", saved.getCronExpression());
+        assertTrue(service.readDirs(saved).isEmpty());
+        verify(mapper).updateById(saved);
     }
 
     @Test

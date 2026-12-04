@@ -74,8 +74,8 @@ public class ThumbnailScanConfigService {
     }
 
     /**
-     * Validate and persist. Enabling requires a parsable cron and at least one
-     * directory; a disabled config may keep or clear its fields freely.
+     * Validate and persist. Every save requires a parsable cron expression;
+     * enabling additionally requires at least one directory.
      *
      * @throws IllegalArgumentException with a user-presentable reason
      */
@@ -83,14 +83,12 @@ public class ThumbnailScanConfigService {
         boolean enable = Boolean.TRUE.equals(enabled);
         String trimmedCron = cron == null ? "" : cron.trim();
         List<String> normalized = normalizeDirs(dirs);
-        if (enable) {
-            if (trimmedCron.isEmpty()) {
-                throw new IllegalArgumentException("cron expression is required");
-            }
-            CronSupport.parseOrThrow(trimmedCron);
-            if (normalized.isEmpty()) {
-                throw new IllegalArgumentException("at least one scan directory is required");
-            }
+        if (trimmedCron.isEmpty()) {
+            throw new IllegalArgumentException("cron expression is required");
+        }
+        CronSupport.parseOrThrow(trimmedCron);
+        if (enable && normalized.isEmpty()) {
+            throw new IllegalArgumentException("at least one scan directory is required");
         }
         String dirsJson = writeDirsJson(normalized);
         if (dirsJson.length() > SCAN_DIRS_JSON_MAX_CHARS) {
@@ -99,7 +97,7 @@ public class ThumbnailScanConfigService {
 
         ThumbnailScanConfig row = getOrCreate();
         row.setEnabled(enable);
-        row.setCronExpression(trimmedCron.isEmpty() ? null : trimmedCron);
+        row.setCronExpression(trimmedCron);
         row.setScanDirs(dirsJson);
         row.setUpdateTime(LocalDateTime.now());
         mapper.updateById(row);
