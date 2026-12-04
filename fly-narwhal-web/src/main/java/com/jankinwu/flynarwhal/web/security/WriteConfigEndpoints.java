@@ -16,8 +16,7 @@ public final class WriteConfigEndpoints {
     private static final Set<String> EXACT = Set.of(
             "POST /api/analysis/smart-skip-config",
             "POST /api/analysis/thumbnails/scan/config",
-            "POST /api/analysis/thumbnails/scan/trigger",
-            "POST /api/config/update/start"
+            "POST /api/analysis/thumbnails/scan/trigger"
     );
 
     private static final Set<String> PREFIXES = Set.of(

@@ -208,7 +208,7 @@ tasks.register('patchAotSources') {
 tasks.named('compileAotJava') { dependsOn patchAotSources }
 
 // Keep the plain jar enabled: GraalVM's nativeCompile runs against the AOT-processed
-// classes, and buildUpdaterBinaries/native packaging both expect it to exist.
+// classes, and native packaging expects it to exist.
 jar {
     enabled = true
 }
@@ -309,43 +309,10 @@ def authxVerifierResDir = layout.buildDirectory.dir("generated-resources/authx-v
 def execOps = project.services.get(ExecOperations)
 def fsOps = project.services.get(FileSystemOperations)
 
-def updaterSrcDir = rootProject.file("fly-narwhal-updater")
-def updaterResDir = layout.buildDirectory.dir("generated-resources/updater")
-
 def md5Hex = { String input ->
     def md = MessageDigest.getInstance("MD5")
     def digest = md.digest(input.getBytes("UTF-8"))
     return digest.collect { String.format("%02x", it) }.join("")
-}
-
-tasks.register('buildUpdaterBinaries') {
-    onlyIf { updaterSrcDir != null && updaterSrcDir.exists() }
-    outputs.dir(updaterResDir)
-    doLast {
-        def outDir = new File(updaterResDir.get().asFile, "updater")
-        outDir.mkdirs()
-
-        execOps.exec {
-            workingDir(updaterSrcDir)
-            def currentPath = System.getenv("PATH")
-            def basePath = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
-            environment("PATH", (currentPath == null || currentPath.trim().isEmpty()) ? basePath : (currentPath + ":" + basePath))
-            environment("OUTPUT_DIR", outDir.absolutePath)
-            commandLine("/bin/bash", "./build.sh")
-        }
-
-        def expected = [
-            "updater-linux-amd64",
-            "updater-linux-aarch64"
-        ]
-        for (def name : expected) {
-            def bin = new File(outDir, name.toString())
-            if (!bin.exists()) {
-                throw new GradleException("Missing updater binary: " + bin.absolutePath)
-            }
-            bin.setExecutable(true)
-        }
-    }
 }
 
 tasks.register('prepareAuthxVerifier') {
@@ -649,11 +616,6 @@ tasks.register('verifyWbVerifierBinary') {
 }
 
 tasks.named('processResources') {
-    dependsOn(tasks.named('buildUpdaterBinaries'))
-    from(updaterResDir) {
-        into("")
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
     // Vue landing page, built by the root project's buildWebUi task and copied into
     // its generated-resources dir. Ends up under classpath:/static/ next to the
     // hand-written static sources so Spring Boot serves both.
@@ -689,7 +651,6 @@ tasks.named('processResources') {
 }
 
 tasks.named('bootJar') {
-    dependsOn(tasks.named('buildUpdaterBinaries'))
     // processAot emits its own META-INF/native-image hints alongside the hand-written ones in
     // src/main/resources. Both describe the same classes and the packaged jar only needs one copy;
     // the main-source entries are the superset, so keep whichever is seen first.
@@ -697,8 +658,6 @@ tasks.named('bootJar') {
 }
 
 tasks.matching { it.name == "bootRun" }.configureEach {
-    dependsOn(tasks.named('buildUpdaterBinaries'))
-
     // AOT exists here to feed native-image, but bootRun inherits the processed classes and their
     // application-context initializer, which flips Spring into AOT mode. The generated bean
     // registrations come from the reachable bean graph, which does not include package-private

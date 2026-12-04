@@ -12,7 +12,6 @@ class WriteConfigEndpointsTest {
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/analysis/smart-skip-config"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/analysis/thumbnails/scan/config"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/analysis/thumbnails/scan/trigger"));
-        assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/config/update/start"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/danmu/source-config/dandan"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/danmu/source-config/dandan-account"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/danmu/source-config/dandan-preferred"));
