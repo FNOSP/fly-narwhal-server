@@ -1,13 +1,28 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { ConfigProvider, Select, theme } from 'semi-design-vue3'
 import ThemeToggle from '../ThemeToggle.vue'
 import LocaleToggle from '../LocaleToggle.vue'
 import AuthCodeModal from '../AuthCodeModal.vue'
 import { useI18n } from '../../composables/useI18n'
+import { useTheme } from '../../composables/useTheme'
 import { useAdminApi, AdminApiError } from '../../composables/useAdminApi'
 
 const { t } = useI18n()
+const { isDark } = useTheme()
 const api = useAdminApi()
+
+const semiTheme = computed(() => ({
+    algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm,
+    token: {
+        colorPrimary: isDark.value ? '#0A84FF' : '#007AFF',
+        colorBgBase: isDark.value ? '#1C1C1E' : '#FFFFFF',
+        colorTextBase: isDark.value ? '#F5F5F7' : '#1D1D1F',
+        borderRadius: 12,
+        controlHeight: 40,
+        fontSize: 14,
+    },
+}))
 
 const session = ref(null)
 const sessionError = ref(null)
@@ -51,6 +66,11 @@ const expiryOptions = computed(() => [
     { value: '365', label: t.value.admin.expiry365 },
     { value: 'custom', label: t.value.admin.expiryCustom },
     { value: 'permanent', label: t.value.admin.expiryPermanent },
+])
+
+const scopeOptions = computed(() => [
+    { value: 'READ_WRITE', label: t.value.admin.scopeReadWrite },
+    { value: 'READ_ONLY', label: t.value.admin.scopeReadOnly },
 ])
 
 function fmtTime(value) {
@@ -366,9 +386,16 @@ function confirmDisableLegacy() {
                             </label>
                             <label class="adpage__field">
                                 <span>{{ t.admin.expiryLabel }}</span>
-                                <select v-model="createExpiry">
-                                    <option v-for="opt in expiryOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                                </select>
+                                <ConfigProvider :theme="semiTheme">
+                                    <Select
+                                        v-model="createExpiry"
+                                        class="adpage__select"
+                                        :option-list="expiryOptions"
+                                        dropdown-class-name="adpage__select-dropdown"
+                                        size="large"
+                                        :z-index="10001"
+                                    />
+                                </ConfigProvider>
                             </label>
                             <label v-if="createExpiry === 'custom'" class="adpage__field">
                                 <span>{{ t.admin.customDaysLabel }}</span>
@@ -376,10 +403,16 @@ function confirmDisableLegacy() {
                             </label>
                             <label class="adpage__field">
                                 <span>{{ t.admin.scopeLabel }}</span>
-                                <select v-model="createScope">
-                                    <option value="READ_WRITE">{{ t.admin.scopeReadWrite }}</option>
-                                    <option value="READ_ONLY">{{ t.admin.scopeReadOnly }}</option>
-                                </select>
+                                <ConfigProvider :theme="semiTheme">
+                                    <Select
+                                        v-model="createScope"
+                                        class="adpage__select"
+                                        :option-list="scopeOptions"
+                                        dropdown-class-name="adpage__select-dropdown"
+                                        size="large"
+                                        :z-index="10001"
+                                    />
+                                </ConfigProvider>
                             </label>
                             <p class="adpage__muted">{{ t.admin.scopeHint }}</p>
                             <div class="adpage__form-actions">
@@ -769,8 +802,7 @@ function confirmDisableLegacy() {
     font-weight: 600;
 }
 
-.adpage__field input,
-.adpage__field select {
+.adpage__field input {
     padding: 10px 12px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--hairline);
@@ -780,24 +812,51 @@ function confirmDisableLegacy() {
     outline: none;
 }
 
-/* The <select> menu is painted by the browser, not by this stylesheet: Chrome
-   on Windows fills the list with the control's own background colour and falls
-   back to white when that colour is translucent (--input-bg is a 7% wash), so
-   dark theme ended up with near-white --ink text on a white list. An opaque
-   surface for the control and explicit option colours keep the popup legible in
-   both themes, and leave the closed control looking unchanged. */
-.adpage__field select {
-    background: var(--control-bg);
+.adpage__field input:focus {
+    border-color: var(--brand);
 }
 
-.adpage__field select option {
-    background-color: var(--control-bg);
+.adpage__field :deep(.adpage__select.semi-select) {
+    width: 100%;
+    height: 40px;
+    border-color: var(--hairline);
+    border-radius: var(--radius-sm);
+    background: var(--control-bg);
+    color: var(--ink);
+    font-size: 13.5px;
+}
+
+.adpage__field :deep(.adpage__select.semi-select:hover),
+.adpage__field :deep(.adpage__select.semi-select-focus),
+.adpage__field :deep(.adpage__select.semi-select-open) {
+    border-color: var(--brand);
+}
+
+:global([data-theme="dark"] .adpage__select-dropdown) {
+    padding: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--hairline);
+}
+
+:global([data-theme="dark"] .adpage__select-dropdown .semi-select-option) {
+    width: auto;
+    margin: 2px 0;
+    border-radius: 8px;
     color: var(--ink);
 }
 
-.adpage__field input:focus,
-.adpage__field select:focus {
-    border-color: var(--brand);
+:global([data-theme="dark"] .adpage__select-dropdown .semi-select-option:hover),
+:global([data-theme="dark"] .adpage__select-dropdown .semi-select-option-focused) {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+:global([data-theme="dark"] .adpage__select-dropdown .semi-select-option-selected) {
+    background: var(--brand-tint);
+}
+
+:global([data-theme="dark"] .adpage__select-dropdown .semi-select-option-selected .semi-select-option-icon) {
+    color: var(--brand);
 }
 
 .adpage__form-actions {
