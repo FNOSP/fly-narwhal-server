@@ -157,17 +157,23 @@ class ThumbnailScanControllerTest {
     }
 
     @Test
-    void triggerRejectsDirectoriesThatAreNotSaved() {
+    void triggerScansRequestedDirectoriesWithoutSavingTheSchedule() {
         ThumbnailScanConfig row = new ThumbnailScanConfig();
         when(configService.getOrCreate()).thenReturn(row);
-        when(configService.readDirs(row)).thenReturn(List.of("/vol1/media"));
+        when(configService.createQueuedRun(any())).thenReturn(queuedRun());
+        when(worker.enqueue(any())).thenReturn(ThumbnailScanWorker.EnqueueResult.ENQUEUED);
+        when(configService.toResponse(row)).thenReturn(response());
         ThumbnailScanConfigRequest request = new ThumbnailScanConfigRequest();
         request.setDirs(List.of("/vol1/drafts"));
 
         Result<ThumbnailScanConfigResponse> result = controller.triggerScan(request);
 
-        assertFalse(result.isSuccess());
-        verify(worker, never()).enqueue(any());
+        assertTrue(result.isSuccess());
+        ArgumentCaptor<ThumbnailScanWorker.ScanRequest> captor =
+                ArgumentCaptor.forClass(ThumbnailScanWorker.ScanRequest.class);
+        verify(worker).enqueue(captor.capture());
+        assertEquals(List.of("/vol1/drafts"), captor.getValue().dirs());
+        verify(configService, never()).save(any(), any(), any());
     }
 
     @Test

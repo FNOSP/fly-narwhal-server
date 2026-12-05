@@ -70,25 +70,21 @@ public class ThumbnailScanController {
     /**
      * Queue a scan now. Idempotent under concurrency: a scan already queued is
      * not duplicated, one already running pushes this behind it — two scans
-     * never overlap. Requires saved directories; the schedule switch does not
-     * gate manual runs.
+     * never overlap. Explicit request directories apply only to this manual run
+     * and do not depend on the saved schedule or its cron expression. Older
+     * clients that omit them continue to use the saved directories.
      */
     @PostMapping("/trigger")
     public Result<ThumbnailScanConfigResponse> triggerScan(@RequestBody(required = false) ThumbnailScanConfigRequest request) {
         try {
             ThumbnailScanConfig row = configService.getOrCreate();
-            List<String> dirs = configService.readDirs(row);
-            if (dirs.isEmpty()) {
+            List<String> requested = request == null
+                    ? List.of()
+                    : ThumbnailScanConfigService.normalizeDirs(request.getDirs());
+            List<String> scanDirs = requested.isEmpty() ? configService.readDirs(row) : requested;
+            if (scanDirs.isEmpty()) {
                 return Result.error("no scan directories configured");
             }
-            // Without a save first, the dialog's unsaved draft would be scanned instead of the
-            // visible directories, so the client may send the list it is showing.
-            List<String> requested = request == null ? List.of() : ThumbnailScanConfigService.normalizeDirs(request.getDirs());
-            List<String> unknown = requested.stream().filter(dir -> !dirs.contains(dir)).toList();
-            if (!unknown.isEmpty()) {
-                return Result.error("scan directories are not saved: " + String.join(", ", unknown));
-            }
-            List<String> scanDirs = requested.isEmpty() ? dirs : requested;
             // The run row is opened before the worker sees the request, so the
             // response carries the id the client then polls by (GET /runs/{id}).
             ThumbnailScanRun run = configService.createQueuedRun(ThumbnailScanWorker.ScanRequest.SOURCE_MANUAL);
