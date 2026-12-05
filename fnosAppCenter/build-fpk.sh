@@ -108,7 +108,7 @@ VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "${PKG_DIR}/manifest"
 if [ "${APPNAME}" = "App.Native.flyNarwhalServer" ]; then
   UI_CONFIG="${PKG_DIR}/app/ui/config"
   MAIN_SCRIPT="${PKG_DIR}/cmd/main"
-  EXPECTED_PREFIX="/app/fly-narwhal-server"
+  EXPECTED_PREFIX="/app/App-Native-flyNarwhalServer"
   EXPECTED_URL="${EXPECTED_PREFIX}/index.html"
   [ -f "${UI_CONFIG}" ] || { echo "production UI config not found: ${UI_CONFIG}" >&2; exit 1; }
   [ -f "${MAIN_SCRIPT}" ] || { echo "production lifecycle script not found: ${MAIN_SCRIPT}" >&2; exit 1; }

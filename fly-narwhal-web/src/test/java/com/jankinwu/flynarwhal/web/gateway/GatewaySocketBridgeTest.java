@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class GatewaySocketBridgeTest {
 
-    private static final String PRODUCTION_PREFIX = "/app/fly-narwhal-server";
+    private static final String PRODUCTION_PREFIX = "/app/App-Native-flyNarwhalServer";
 
     private GatewaySocketBridge bridge(String prefix) {
         GatewayProperties props = new GatewayProperties();
@@ -38,7 +38,7 @@ class GatewaySocketBridgeTest {
     @Test
     void stripsThePrefixWhenPresent() throws Exception {
         GatewaySocketBridge b = bridge(PRODUCTION_PREFIX);
-        String out = rewrite(b, "GET /app/fly-narwhal-server/api/admin/codes HTTP/1.1\r\nHost: nas\r\n\r\n");
+        String out = rewrite(b, "GET /app/App-Native-flyNarwhalServer/api/admin/codes HTTP/1.1\r\nHost: nas\r\n\r\n");
         assertTrue(out.startsWith("GET /api/admin/codes HTTP/1.1\r\n"), out);
     }
 
@@ -52,21 +52,21 @@ class GatewaySocketBridgeTest {
     @Test
     void rootPrefixMapsToSlash() throws Exception {
         GatewaySocketBridge b = bridge(PRODUCTION_PREFIX);
-        String out = rewrite(b, "GET /app/fly-narwhal-server HTTP/1.1\r\nHost: nas\r\n\r\n");
+        String out = rewrite(b, "GET /app/App-Native-flyNarwhalServer HTTP/1.1\r\nHost: nas\r\n\r\n");
         assertTrue(out.startsWith("GET / HTTP/1.1\r\n"), out);
     }
 
     @Test
     void trailingSlashMapsToSlash() throws Exception {
         GatewaySocketBridge b = bridge(PRODUCTION_PREFIX);
-        String out = rewrite(b, "GET /app/fly-narwhal-server/ HTTP/1.1\r\nHost: nas\r\n\r\n");
+        String out = rewrite(b, "GET /app/App-Native-flyNarwhalServer/ HTTP/1.1\r\nHost: nas\r\n\r\n");
         assertTrue(out.startsWith("GET / HTTP/1.1\r\n"), out);
     }
 
     @Test
     void rootPrefixPreservesQueryString() throws Exception {
         GatewaySocketBridge b = bridge(PRODUCTION_PREFIX);
-        String out = rewrite(b, "GET /app/fly-narwhal-server?source=desktop HTTP/1.1\r\nHost: nas\r\n\r\n");
+        String out = rewrite(b, "GET /app/App-Native-flyNarwhalServer?source=desktop HTTP/1.1\r\nHost: nas\r\n\r\n");
         assertTrue(out.startsWith("GET /?source=desktop HTTP/1.1\r\n"), out);
     }
 
@@ -74,9 +74,9 @@ class GatewaySocketBridgeTest {
     void similarPrefixesPassThroughUnchanged() throws Exception {
         GatewaySocketBridge b = bridge(PRODUCTION_PREFIX);
         for (String target : List.of(
-                "/app/fly-narwhal-server-evil/index.html",
-                "/app/fly-narwhal-server2/index.html",
-                "/app/fly-narwhal-server.evil/index.html")) {
+                "/app/App-Native-flyNarwhalServer-evil/index.html",
+                "/app/App-Native-flyNarwhalServer2/index.html",
+                "/app/App-Native-flyNarwhalServer.evil/index.html")) {
             String out = rewrite(b, "GET " + target + " HTTP/1.1\r\nHost: nas\r\n\r\n");
             assertTrue(out.startsWith("GET " + target + " HTTP/1.1\r\n"), out);
         }
@@ -98,7 +98,7 @@ class GatewaySocketBridgeTest {
     @Test
     void preservesQueryStringAndOtherHeaders() throws Exception {
         GatewaySocketBridge b = bridge(PRODUCTION_PREFIX);
-        String out = rewrite(b, "GET /app/fly-narwhal-server/api/admin/access/logs?limit=50 HTTP/1.1\r\nX-Trim-Isadmin: true\r\nCookie: a=b\r\n\r\n");
+        String out = rewrite(b, "GET /app/App-Native-flyNarwhalServer/api/admin/access/logs?limit=50 HTTP/1.1\r\nX-Trim-Isadmin: true\r\nCookie: a=b\r\n\r\n");
         assertTrue(out.contains("/api/admin/access/logs?limit=50"), out);
         assertTrue(out.contains("X-Trim-Isadmin: true"), out);
         assertTrue(out.contains("Cookie: a=b"), out);

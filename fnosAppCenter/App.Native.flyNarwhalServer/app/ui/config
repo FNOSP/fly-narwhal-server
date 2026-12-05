@@ -5,9 +5,9 @@
             "icon": "images/icon_{0}.png",
             "type": "url",
             "protocol": "",
-            "gatewayPrefix": "/app/fly-narwhal-server",
+            "gatewayPrefix": "/app/App-Native-flyNarwhalServer",
             "gatewaySocket": "app.sock",
-            "url": "/app/fly-narwhal-server/index.html",
+            "url": "/app/App-Native-flyNarwhalServer/index.html",
             "allUsers": false
         }
     }
