@@ -250,22 +250,22 @@ export default {
     },
 
     thumbnails: {
-        eyebrow: 'Video thumbnails',
+        eyebrow: 'Video previews',
         h2Line1: 'See every frame on the seek bar',
         h2Line2: 'before you jump to it',
         lede: 'Generate seek-bar previews for your videos — one click per title on the detail page, or a scheduled scan across the whole library; then hover the player’s progress bar to preview any moment.',
-        alt: 'Player seek-bar hover preview: a thumbnail of Pearl Harbor at 42:01',
+        alt: 'Player seek-bar hover preview: a preview of Pearl Harbor at 42:01',
         caption: 'Hovering the player’s progress bar: an instant preview of the frame and timestamp — click to jump straight there.',
         items: [
             {
                 tag: 'Generate',
                 title: 'One title, or the whole library on a schedule',
-                desc: '“Generate thumbnails” in the detail page’s More menu shows live queued / generating / done status; or set a cron schedule and NAS folders and the server fills in every video that lacks previews.',
+                desc: '“Generate previews” in the detail page’s More menu shows live queued / generating / done status; or set a cron schedule and NAS folders and the server fills in every video that lacks previews.',
             },
             {
                 tag: 'Preview',
                 title: 'Frames appear as you hover',
-                desc: 'Glide along the progress bar and the thumbnail plus timestamp follow in real time; fast sweeps stay smooth because neighboring frames are loaded in the background before you reach them.',
+                desc: 'Glide along the progress bar and the preview plus timestamp follow in real time; fast sweeps stay smooth because neighboring frames are loaded in the background before you reach them.',
             },
             {
                 tag: 'Performance',
@@ -535,7 +535,7 @@ export default {
         crumb: 'Fly Narwhal · User guide',
         eyebrow: 'User guide',
         title: 'Set it up once, watch smarter.',
-        lede: 'From connecting the Fly Narwhal server, to smart intro/outro analysis and skipping, danmaku display and sources, and video thumbnail generation — this guide walks you through every related setting in the Fly Narwhal client.',
+        lede: 'From connecting the Fly Narwhal server, to smart intro/outro analysis and skipping, danmaku display and sources, and video preview generation — this guide walks you through every related setting in the Fly Narwhal client.',
         backHome: 'Back to home',
         backToHome: 'Back to the Fly Narwhal home page',
         tocAria: 'Table of contents',
@@ -543,7 +543,7 @@ export default {
             server: 'Server setup',
             smartSkip: 'Smart intro/outro skip',
             danmaku: 'Danmaku setup',
-            thumbnail: 'Video thumbnails',
+            thumbnail: 'Video previews',
         },
         server: {
             title: 'Enable and configure the Fly Narwhal server',
@@ -651,15 +651,15 @@ export default {
             ],
         },
         thumbnail: {
-            title: 'Video thumbnail generation',
-            lead: 'The server uses ffmpeg to sample frames from your local videos into preview sprite sheets, so hovering the progress bar during playback shows a thumbnail of that exact moment — making it easier to scrub to the right scene. Generate thumbnails for a single video from its detail page, or turn on the scheduled scan to fill in thumbnails across your whole library automatically.',
+            title: 'Video preview generation',
+            lead: 'The server uses ffmpeg to sample frames from your local videos into preview sprite sheets, so hovering the progress bar during playback shows a preview of that exact moment — making it easier to scrub to the right scene. Generate previews for a single video from its detail page, or turn on the scheduled scan to fill in previews across your whole library automatically.',
             prereq: 'Prerequisite: the server connection from chapter 1 is set up; the scheduled-scan entry only appears on server version ≥ 2.1.0.',
             sections: [
                 {
                     title: 'Step 1 · Configure the scheduled scan',
                     points: [
-                        'Open “Settings” → “Server” → “Video thumbnails” in the client and click “Configure” to open the settings dialog.',
-                        'Turn on “Enable scheduled scan” to make the schedule and scan folders below editable; turning it off pauses automatic scanning without affecting thumbnails already generated.',
+                        'Open “Settings” → “Server” → “Video previews” in the client and click “Configure” to open the settings dialog.',
+                        'Turn on “Enable scheduled scan” to make the schedule and scan folders below editable; turning it off pauses automatic scanning without affecting previews already generated.',
                         '“Schedule” takes a cron expression (once a day at 3 AM by default); if you are not familiar with cron syntax, click “Generator” next to it to pick second/minute/hour/day/month/weekday options one by one — it builds the expression for you and previews the next run time.',
                         'Click the folder picker to choose which NAS folders to scan; multiple folders can be selected, and an enabled schedule cannot be saved without at least one folder.',
                         {
@@ -669,15 +669,15 @@ export default {
                             download: 'fnos-media-acl-fix.sh',
                         },
                         'Click “OK” to save; you can also click “Scan now” at any time to trigger a scan immediately instead of waiting for the next cycle — if you have unsaved folder edits, it first asks whether to save them before scanning or discard them.',
-                        'The status card at the bottom of the dialog shows live progress (scanning / generating thumbnails: N/M done); once finished it summarizes how many videos were found, queued, succeeded and failed this run. You can also close the dialog — a toast reports the outcome once the scan finishes.',
+                        'The status card at the bottom of the dialog shows live progress (scanning / generating previews: N/M done); once finished it summarizes how many videos were found, queued, succeeded and failed this run. You can also close the dialog — a toast reports the outcome once the scan finishes.',
                     ],
                 },
                 {
-                    title: 'Step 2 · See thumbnails while playing',
+                    title: 'Step 2 · See previews while playing',
                     points: [
-                        'On a movie’s detail page, click “⋯ More actions” → “Generate thumbnails” to submit a generation task for just that title, without waiting for the scheduled scan; once done, the menu item changes to “Regenerate thumbnails”.',
-                        'While playing a movie, hover the mouse over the player’s progress bar to see a thumbnail of that exact moment above the cursor, making it easy to jump to the right scene.',
-                        'Hover thumbnails currently work for movies only; TV episodes are not wired up yet — even if the scheduled scan has already generated their thumbnail files, the player will not show them for now.',
+                        'On a movie’s detail page, click “⋯ More actions” → “Generate previews” to submit a generation task for just that title, without waiting for the scheduled scan; once done, the menu item changes to “Regenerate previews”.',
+                        'While playing a movie, hover the mouse over the player’s progress bar to see a preview of that exact moment above the cursor, making it easy to jump to the right scene.',
+                        'Hover previews currently work for movies only; TV episodes are not wired up yet — even if the scheduled scan has already generated their preview files, the player will not show them for now.',
                     ],
                 },
             ],
@@ -779,8 +779,8 @@ export default {
         disableConfirm: 'Disable code "{name}"? Clients using it lose access immediately; re-enabling lets the same client connect again.',
         makeReadOnly: 'Make read-only',
         makeReadWrite: 'Make read/write',
-        scopeReadOnlyConfirm: 'Make code "{name}" read-only? Takes effect on the server immediately: the client can still play and browse, but can no longer edit server-side configuration (skip detection, danmu sources, thumbnail scans). Write requests are rejected and logged as access events, and the client hides those settings once it refreshes its code status.',
-        scopeReadWriteConfirm: 'Make code "{name}" read/write? Takes effect on the server immediately: the client regains permission to edit server-side configuration (skip detection, danmu sources, thumbnail scans), and shows those settings again once it refreshes its code status.',
+        scopeReadOnlyConfirm: 'Make code "{name}" read-only? Takes effect on the server immediately: the client can still play and browse, but can no longer edit server-side configuration (skip detection, danmu sources, preview scans). Write requests are rejected and logged as access events, and the client hides those settings once it refreshes its code status.',
+        scopeReadWriteConfirm: 'Make code "{name}" read/write? Takes effect on the server immediately: the client regains permission to edit server-side configuration (skip detection, danmu sources, preview scans), and shows those settings again once it refreshes its code status.',
         delete: 'Delete',
         deleteConfirm: 'Delete code "{name}"? Clients using it lose access immediately and this cannot be undone.',
         cancel: 'Cancel',
@@ -798,7 +798,7 @@ export default {
         expiryPermanent: 'Permanent',
         customDaysLabel: 'Days (1–36500)',
         scopeLabel: 'Scope',
-        scopeHint: 'A read-only code plays and browses normally but cannot edit server-side configuration (skip detection, danmu sources, thumbnail scans); the client hides those settings too.',
+        scopeHint: 'A read-only code plays and browses normally but cannot edit server-side configuration (skip detection, danmu sources, preview scans); the client hides those settings too.',
         accessTitle: 'Recent access',
         refresh: 'Refresh',
         noLogs: 'No access records yet.',
