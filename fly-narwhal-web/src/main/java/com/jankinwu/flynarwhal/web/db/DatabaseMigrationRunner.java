@@ -35,13 +35,21 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
         ensureVersionTable();
         String dbVersion = getDatabaseVersion();
 
-        if (compareVersions(dbVersion, appVersion) >= 0) {
-            return;
-        }
-
+        // Compare against the newest migration, not the app version: a database
+        // otherwise stays below a base version whose scripts were added after
+        // it was first migrated (2.1.0 shipped, then gained a script), and the
+        // early return on an equal version would skip them forever.
         Map<String, List<Resource>> scriptsByVersion = loadScriptsByVersion();
         List<String> versions = new ArrayList<>(scriptsByVersion.keySet());
         versions.sort(this::compareVersions);
+        log.info("Database migration: dbVersion={}, appVersion={}, scripts={}", dbVersion,
+                appVersion, versions);
+        String targetVersion = maxVersion(appVersion,
+                versions.isEmpty() ? appVersion : versions.get(versions.size() - 1));
+
+        if (compareVersions(dbVersion, targetVersion) >= 0) {
+            return;
+        }
 
         for (String version : versions) {
             if (compareVersions(version, dbVersion) <= 0) {
@@ -51,10 +59,20 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
                 break;
             }
 
-            applyVersionScripts(version, scriptsByVersion.get(version));
+            try {
+                applyVersionScripts(version, scriptsByVersion.get(version));
+            } catch (Exception e) {
+                log.error("Database migration to {} failed", version, e);
+                throw e;
+            }
+            log.info("Database migrated to {}", version);
             dbVersion = version;
         }
-        setDatabaseVersion(appVersion);
+        setDatabaseVersion(targetVersion);
+    }
+
+    private String maxVersion(String a, String b) {
+        return compareVersions(a, b) >= 0 ? a : b;
     }
 
     private String resolveAppVersion() {

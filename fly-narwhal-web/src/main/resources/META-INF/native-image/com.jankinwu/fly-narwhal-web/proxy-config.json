@@ -3,6 +3,7 @@
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.DanmuPlatformUrlMapper" ] },
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.DanmuSourceConfigMapper" ] },
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.DbVersionMapper" ] },
+  { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.GpuDecodeConfigMapper" ] },
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.EpisodeSegmentMapper" ] },
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.ThumbnailScanConfigMapper" ] },
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.ThumbnailScanRunMapper" ] },

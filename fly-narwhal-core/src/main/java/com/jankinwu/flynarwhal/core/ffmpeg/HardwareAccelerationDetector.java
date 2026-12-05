@@ -32,9 +32,6 @@ import java.util.regex.Pattern;
 @Slf4j
 public final class HardwareAccelerationDetector {
 
-    /** Selects the best available GPU (discrete first). */
-    public static final String AUTO = "auto";
-
     /** No GPU is usable; scans decode in software. */
     public static final String NONE = "none";
 
@@ -102,15 +99,24 @@ public final class HardwareAccelerationDetector {
 
     /**
      * Resolves a stored GPU selection to a usable device. An unknown or unavailable
-     * selection falls back to the auto choice.
+     * selection falls back to the default GPU.
      */
     public static Optional<Device> resolveDevice(String selection) {
         Result result = detect();
-        if (selection == null || selection.isBlank() || AUTO.equals(selection)) {
-            return result.device(result.resolvedGpu());
+        if (selection == null || selection.isBlank()) {
+            return defaultDevice();
         }
         Optional<Device> chosen = result.device(selection).filter(Device::available);
-        return chosen.isPresent() ? chosen : result.device(result.resolvedGpu());
+        return chosen.isPresent() ? chosen : defaultDevice();
+    }
+
+    /**
+     * The GPU a fresh install preselects and the one an unusable selection falls
+     * back to: the first usable device in preference order (discrete first).
+     */
+    public static Optional<Device> defaultDevice() {
+        Result result = detect();
+        return result.device(result.resolvedGpu());
     }
 
     /** What kind of scan is about to decode; decides whether hardware actually helps. */

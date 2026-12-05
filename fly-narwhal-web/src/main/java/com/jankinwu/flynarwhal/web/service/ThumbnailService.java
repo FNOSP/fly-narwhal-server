@@ -7,6 +7,7 @@ import com.jankinwu.flynarwhal.core.data.ThumbnailErrorCode;
 import com.jankinwu.flynarwhal.core.data.ThumbnailStatus;
 import com.jankinwu.flynarwhal.core.dto.response.ThumbnailStatusResponse;
 import com.jankinwu.flynarwhal.core.ffmpeg.FFmpegWrapper;
+import com.jankinwu.flynarwhal.web.entity.GpuDecodeConfig;
 import com.jankinwu.flynarwhal.web.entity.ThumbnailTask;
 import com.jankinwu.flynarwhal.web.mapper.ThumbnailTaskMapper;
 import com.jankinwu.flynarwhal.web.storage.ThumbnailFileStore;
@@ -58,6 +59,8 @@ public class ThumbnailService {
     private final ThumbnailTaskMapper thumbnailTaskMapper;
     private final ThumbnailFileStore fileStore;
     private final FFmpegWrapper ffmpegWrapper;
+    /** Supplies the server-wide GPU decode setting; null in tests that mock the wrapper. */
+    private GpuDecodeConfigService gpuConfigService;
 
     private final int intervalSeconds;
     private final int thumbWidth;
@@ -111,6 +114,7 @@ public class ThumbnailService {
     @Autowired
     public ThumbnailService(ThumbnailTaskMapper thumbnailTaskMapper,
                             ThumbnailFileStore fileStore,
+                            GpuDecodeConfigService gpuConfigService,
                             @Value("${fly-narwhal.thumbnail.interval-seconds:10}") int intervalSeconds,
                             @Value("${fly-narwhal.thumbnail.thumb-width:320}") int thumbWidth,
                             @Value("${fly-narwhal.thumbnail.tile-cols:10}") int tileCols,
@@ -118,8 +122,9 @@ public class ThumbnailService {
                             @Value("${fly-narwhal.thumbnail.jpeg-qscale:4}") int jpegQScale,
                             @Value("${fly-narwhal.thumbnail.nice:true}") boolean nice,
                             @Value("${fly-narwhal.thumbnail.timeout-seconds:0}") int timeoutSeconds) {
-        this(thumbnailTaskMapper, fileStore, new FFmpegWrapper(),
+        this(thumbnailTaskMapper, fileStore, new FFmpegWrapper(), null,
                 intervalSeconds, thumbWidth, tileCols, tileRows, jpegQScale, nice, timeoutSeconds);
+        this.gpuConfigService = gpuConfigService;
     }
 
     /** Test seam: inject a mocked wrapper. */
@@ -128,9 +133,20 @@ public class ThumbnailService {
                      FFmpegWrapper ffmpegWrapper,
                      int intervalSeconds, int thumbWidth, int tileCols, int tileRows,
                      int jpegQScale, boolean nice, int timeoutSeconds) {
+        this(thumbnailTaskMapper, fileStore, ffmpegWrapper, null,
+                intervalSeconds, thumbWidth, tileCols, tileRows, jpegQScale, nice, timeoutSeconds);
+    }
+
+    ThumbnailService(ThumbnailTaskMapper thumbnailTaskMapper,
+                     ThumbnailFileStore fileStore,
+                     FFmpegWrapper ffmpegWrapper,
+                     GpuDecodeConfigService gpuConfigService,
+                     int intervalSeconds, int thumbWidth, int tileCols, int tileRows,
+                     int jpegQScale, boolean nice, int timeoutSeconds) {
         this.thumbnailTaskMapper = thumbnailTaskMapper;
         this.fileStore = fileStore;
         this.ffmpegWrapper = ffmpegWrapper;
+        this.gpuConfigService = gpuConfigService;
         this.intervalSeconds = Math.max(1, intervalSeconds);
         this.thumbWidth = Math.max(16, thumbWidth);
         this.tileCols = Math.max(1, tileCols);
@@ -414,7 +430,10 @@ public class ThumbnailService {
                     ? configuredTimeoutSeconds
                     : Math.max(AUTO_TIMEOUT_FLOOR_SECONDS, (int) (durationSec / 2));
             long startedAt = System.currentTimeMillis();
-            SpriteSheetResult result = ffmpegWrapper.generateSpriteSheets(
+            // Read the global GPU setting per job so a toggle applies without a
+            // restart; one wrapper per job keeps the fallback state job-local.
+            FFmpegWrapper jobWrapper = thumbnailWrapper();
+            SpriteSheetResult result = jobWrapper.generateSpriteSheets(
                     job.filePath(), tmpDir, intervalSeconds, thumbWidth,
                     tileCols, tileRows, sheetCount, jpegQScale, nice, timeout);
             fileStore.commitGeneration(guid, generation);
@@ -438,8 +457,23 @@ public class ThumbnailService {
         }
     }
 
-    /** Complete a delayed claim: a scan row that finished while a real guid was waiting on it. */
-    private void finishAdoption(String guid) {
+    /**
+     * Wrapper for one job: the injected mock in tests, otherwise one built from
+     * the server-wide GPU decode setting.
+     */
+    private FFmpegWrapper thumbnailWrapper() {
+        if (gpuConfigService == null) {
+            return ffmpegWrapper;
+        }
+        GpuDecodeConfig gpu = gpuConfigService.getOrCreate();
+        // Scan timeout 0: sprite generation passes its own limit.
+        return new FFmpegWrapper(0,
+                GpuDecodeConfigService.hwAccelOrDefault(gpu),
+                GpuDecodeConfigService.hwAccelEnabledOrDefault(gpu),
+                GpuDecodeConfigService.hwAccelCpuFallbackOrDefault(gpu));
+    }
+
+    /** Complete a delayed claim: a scan row that finished while a real guid was waiting on it. */    private void finishAdoption(String guid) {
         try {
             ThumbnailTask row = thumbnailTaskMapper.selectById(guid);
             if (row != null && row.getAdoptGuid() != null && !row.getAdoptGuid().isBlank()) {

@@ -109,7 +109,7 @@ public class FFmpegWrapper {
 
     /** Software decode; used by probes and tests that do not exercise hardware decode. */
     public FFmpegWrapper(int scanTimeoutSeconds) {
-        this(scanTimeoutSeconds, "auto", false, true);
+        this(scanTimeoutSeconds, "", false, true);
     }
 
     public FFmpegWrapper(int scanTimeoutSeconds, String hwAccelGpu) {
@@ -124,6 +124,46 @@ public class FFmpegWrapper {
                 hwAccelGpu, hwAccelEnabled, HardwareAccelerationDetector.ScanKind.FULL_FRAME);
         this.keyframeHwAccelArgs = HardwareAccelerationDetector.hwAccelArgs(
                 hwAccelGpu, hwAccelEnabled, HardwareAccelerationDetector.ScanKind.KEYFRAME);
+    }
+
+    /**
+     * Place {@code -hwaccel} (and friends) where output options may follow.
+     * Hardware decode keeps frames on the GPU (p010/10-bit for VAAPI, nv12 or
+     * p010 for CUDA), so callers that run CPU filters must download and
+     * convert first; this only supplies the device arguments.
+     */
+    public static List<String> hwAccelInputArgs(List<String> hwAccelArgs) {
+        if (hwAccelArgs.isEmpty()) {
+            return List.of();
+        }
+        List<String> args = new ArrayList<>(hwAccelArgs);
+        // Keep decoded frames on the GPU only for methods whose pixel format a
+        // CPU filter can receive after an explicit hwdownload; otherwise let
+        // ffmpeg download per frame by itself (slower but portable).
+        String method = hwAccelArgs.size() > 1 ? hwAccelArgs.get(1) : "";
+        if ("vaapi".equals(method) || "cuda".equals(method)) {
+            args.add("-hwaccel_output_format");
+            args.add(method);
+        }
+        return args;
+    }
+
+    /**
+     * Filter-graph prefix that brings hardware-decoded frames back to a CPU
+     * yuv420p frame for {@code scale}/{@code tile}. Empty for software decode.
+     */
+    public static String hwAccelDownloadPrefix(List<String> hwAccelArgs) {
+        if (hwAccelArgs.isEmpty()) {
+            return "";
+        }
+        String method = hwAccelArgs.size() > 1 ? hwAccelArgs.get(1) : "";
+        return switch (method) {
+            // VAAPI 10-bit frames decode as p010; 8-bit as nv12.
+            case "vaapi" -> "hwdownload,format=p010le,format=yuv420p,";
+            case "cuda" -> "hwdownload,format=yuv420p,";
+            // d3d11va/videotoolbox/rkmpp decode into system memory by default.
+            default -> "";
+        };
     }
 
     private List<String> fullFrameHwArgs() {
@@ -808,9 +848,34 @@ public class FFmpegWrapper {
     public SpriteSheetResult generateSpriteSheets(String path, Path outDir, int intervalSeconds, int thumbWidth,
                                                   int tileCols, int tileRows, int sheetCount, int qScale,
                                                   boolean nice, int timeoutSeconds) throws IOException, InterruptedException {
+        List<String> hwArgs = keyframeHwArgs();
+        SpriteSheetResult result = runSpriteSheets(path, outDir, intervalSeconds, thumbWidth, tileCols,
+                tileRows, sheetCount, qScale, nice, timeoutSeconds, hwArgs);
+        if (result == null && hardwareDecodeEnabled(hwArgs)) {
+            if (!hwAccelCpuFallback) {
+                throw new IOException("Hardware-accelerated thumbnail generation failed for " + path
+                        + " and CPU fallback is disabled");
+            }
+            hwAccelDisabled = true;
+            log.warn("Hardware-accelerated thumbnail generation failed for {}; retrying in software decode", path);
+            result = runSpriteSheets(path, outDir, intervalSeconds, thumbWidth, tileCols,
+                    tileRows, sheetCount, qScale, nice, timeoutSeconds, List.of());
+        }
+        if (result == null) {
+            throw new IOException("sprite generation failed for " + path);
+        }
+        return result;
+    }
+
+    /** Returns null when ffmpeg failed in a way the caller may retry in software. */
+    private SpriteSheetResult runSpriteSheets(String path, Path outDir, int intervalSeconds, int thumbWidth,
+                                              int tileCols, int tileRows, int sheetCount, int qScale,
+                                              boolean nice, int timeoutSeconds, List<String> hwArgs)
+            throws IOException, InterruptedException {
         Files.createDirectories(outDir);
 
-        String videoFilter = "fps=1/" + intervalSeconds
+        String videoFilter = hwAccelDownloadPrefix(hwArgs)
+                + "fps=1/" + intervalSeconds
                 + ",scale=" + thumbWidth + ":-2"
                 + ",tile=" + tileCols + "x" + tileRows;
         if (isVp9Video(path)) {
@@ -829,6 +894,7 @@ public class FFmpegWrapper {
         command.add("-loglevel");
         command.add("error");
         command.add("-nostdin");
+        command.addAll(hwAccelInputArgs(hwArgs));
         command.add("-skip_frame");
         command.add("nokey");
         command.add("-flags2");
@@ -864,18 +930,23 @@ public class FFmpegWrapper {
 
         boolean finished = awaitProcess(process, timeoutSeconds, "generateSpriteSheets", path);
         if (!finished) {
+            // Not a retryable failure: hwArgs is non-empty only on hardware
+            // runs, so "timed out" here is hardware timing out, and repeating
+            // the same wait in software would just double it.
             throw new IOException("sprite generation timed out after " + timeoutSeconds + "s");
         }
         int produced = countJpegSheets(outDir);
         if (process.exitValue() != 0 || produced == 0) {
             String tail = output.toString().trim();
-            throw new IOException("sprite generation failed (exit " + process.exitValue()
-                    + ", sheets " + produced + ")" + (tail.isEmpty() ? "" : ": " + tail));
+            log.warn("Sprite generation failed (exit {}, sheets {}) for {}{}", process.exitValue(),
+                    produced, path, tail.isEmpty() ? "" : ": " + tail);
+            return null;
         }
 
         int[] dims = JpegDimensions.read(outDir.resolve("1.jpg"));
         if (dims == null) {
-            throw new IOException("cannot read dimensions of generated sprite sheet " + outDir.resolve("1.jpg"));
+            log.warn("Cannot read dimensions of generated sprite sheet {} for {}", outDir.resolve("1.jpg"), path);
+            return null;
         }
         return new SpriteSheetResult(produced, dims[0] / tileCols, dims[1] / tileRows);
     }

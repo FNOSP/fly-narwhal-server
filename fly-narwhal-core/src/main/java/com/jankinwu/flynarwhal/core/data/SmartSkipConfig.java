@@ -97,21 +97,6 @@ public class SmartSkipConfig {
      */
     private int scanTimeoutSeconds;
 
-    /**
-     * Preferred GPU for hardware decode: "auto" (default; best GPU, discrete
-     * preferred), or a detected device id such as "gpu0"/"gpu1".
-     */
-    private String hwAccel;
-
-    /** Whether hardware decode is used for analysis scans at all. */
-    private boolean hwAccelEnabled;
-
-    /**
-     * Whether a scan falls back to software decode when the GPU cannot decode the
-     * file's format. Disabling this makes such a scan fail instead.
-     */
-    private boolean hwAccelCpuFallback;
-
     /** Chromaprint fingerprint sample duration in seconds (4096 / 11025 / 3). */
     public static final double SAMPLE_DURATION = 0.1238;
 
@@ -216,9 +201,6 @@ public class SmartSkipConfig {
                 .adjustWindowOutward(2.0)
                 .animeDetection(false)
                 .scanTimeoutSeconds(DEFAULT_SCAN_TIMEOUT_SECONDS)
-                .hwAccel("auto")
-                .hwAccelEnabled(true)
-                .hwAccelCpuFallback(true)
                 .build();
     }
 
