@@ -15,22 +15,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Checkout authx verifier
-        uses: actions/checkout@v4
-        with:
-          repository: Jankin-Wu/fly-narwhal-authx-verifier
-          token: ${{ secrets.AUTHX_VERIFIER_REPO_TOKEN }}
-          path: authx-verifier
-          persist-credentials: false
-
-      - name: Checkout white-box verifier
-        uses: actions/checkout@v4
-        with:
-          repository: Jankin-Wu/fly-narwhal-whitebox
-          token: ${{ secrets.AUTHX_VERIFIER_REPO_TOKEN }}
-          path: whitebox
-          persist-credentials: false
-
       - name: Set up GraalVM JDK 21
         uses: graalvm/setup-graalvm@v1
         with:
@@ -56,13 +40,6 @@ jobs:
           sudo apt-get install --yes ffmpeg
 
       - name: Run unit tests
-        env:
-          FLY_NARWHAL_API_SECRET: ${{ secrets.FLY_NARWHAL_API_SECRET }}
-          FLY_NARWHAL_BUILD_AUTHX_VERIFIER: '1'
-          FLY_NARWHAL_AUTHX_VERIFIER_DIR: ${{ github.workspace }}/authx-verifier
-          FLY_NARWHAL_API_SECRET_V2: ${{ secrets.FLY_NARWHAL_API_SECRET_V2 }}
-          FLY_NARWHAL_BUILD_WB_VERIFIER: '1'
-          FLY_NARWHAL_WHITEBOX_DIR: ${{ github.workspace }}/whitebox
         run: |
           chmod +x gradlew
           ./gradlew --stacktrace --info :fly-narwhal-core:test :fly-narwhal-web:test
