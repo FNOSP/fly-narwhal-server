@@ -780,6 +780,21 @@ function confirmDisableLegacy() {
     outline: none;
 }
 
+/* The <select> menu is painted by the browser, not by this stylesheet: Chrome
+   on Windows fills the list with the control's own background colour and falls
+   back to white when that colour is translucent (--input-bg is a 7% wash), so
+   dark theme ended up with near-white --ink text on a white list. An opaque
+   surface for the control and explicit option colours keep the popup legible in
+   both themes, and leave the closed control looking unchanged. */
+.adpage__field select {
+    background: var(--control-bg);
+}
+
+.adpage__field select option {
+    background-color: var(--control-bg);
+    color: var(--ink);
+}
+
 .adpage__field input:focus,
 .adpage__field select:focus {
     border-color: var(--brand);
