@@ -105,6 +105,30 @@ APPNAME="$(sed -n 's/^appname[[:space:]]*=[[:space:]]*//p' "${PKG_DIR}/manifest"
 VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "${PKG_DIR}/manifest" | head -n 1 | tr -d '[:space:]')"
 [ -n "${VERSION}" ] || { echo "cannot read version from manifest" >&2; exit 1; }
 
+if [ "${APPNAME}" = "App.Native.flyNarwhalServer" ]; then
+  UI_CONFIG="${PKG_DIR}/app/ui/config"
+  MAIN_SCRIPT="${PKG_DIR}/cmd/main"
+  EXPECTED_PREFIX="/app/fly-narwhal-server"
+  EXPECTED_URL="${EXPECTED_PREFIX}/index.html"
+  [ -f "${UI_CONFIG}" ] || { echo "production UI config not found: ${UI_CONFIG}" >&2; exit 1; }
+  [ -f "${MAIN_SCRIPT}" ] || { echo "production lifecycle script not found: ${MAIN_SCRIPT}" >&2; exit 1; }
+  UI_PREFIX="$(sed -n 's/^[[:space:]]*"gatewayPrefix"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${UI_CONFIG}")"
+  UI_URL="$(sed -n 's/^[[:space:]]*"url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${UI_CONFIG}")"
+  MAIN_PREFIX="$(sed -n 's/.*-Dfly-narwhal\.gateway\.path-prefix="\([^"]*\)".*/\1/p' "${MAIN_SCRIPT}")"
+  [ "${UI_PREFIX}" = "${EXPECTED_PREFIX}" ] || {
+    echo "production gatewayPrefix must be ${EXPECTED_PREFIX}, got: ${UI_PREFIX:-<missing>}" >&2
+    exit 1
+  }
+  [ "${UI_URL}" = "${EXPECTED_URL}" ] || {
+    echo "production gateway URL must be ${EXPECTED_URL}, got: ${UI_URL:-<missing>}" >&2
+    exit 1
+  }
+  [ "${MAIN_PREFIX}" = "${EXPECTED_PREFIX}" ] || {
+    echo "production gateway path-prefix must be ${EXPECTED_PREFIX}, got: ${MAIN_PREFIX:-<missing>}" >&2
+    exit 1
+  }
+fi
+
 BIN="${BIN_DIR}/fly-narwhal-server"
 if [ -z "${AUTHX}" ]; then
   AUTHX="${REPO_ROOT}/fly-narwhal-web/build/generated-resources/authx-verifier/native/authx/linux-${ARCH}/flynarwhal-authx"

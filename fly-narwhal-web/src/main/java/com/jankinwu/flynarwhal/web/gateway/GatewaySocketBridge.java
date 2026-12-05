@@ -262,7 +262,11 @@ public class GatewaySocketBridge {
                 int sp2 = line.lastIndexOf(' ');
                 if (sp1 > 0 && sp2 > sp1) {
                     String target = line.substring(sp1 + 1, sp2);
-                    if (!prefix.isEmpty() && target.startsWith(prefix)) {
+                    if (!prefix.isEmpty()
+                            && target.startsWith(prefix)
+                            && (target.length() == prefix.length()
+                            || target.charAt(prefix.length()) == '/'
+                            || target.charAt(prefix.length()) == '?')) {
                         String stripped = target.substring(prefix.length());
                         target = stripped.isEmpty() ? "/" : (stripped.startsWith("/") ? stripped : "/" + stripped);
                     }

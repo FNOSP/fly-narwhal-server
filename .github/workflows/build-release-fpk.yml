@@ -1,0 +1,261 @@
+name: Build Signed Production FPK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout authx verifier
+        uses: actions/checkout@v4
+        with:
+          repository: Jankin-Wu/fly-narwhal-authx-verifier
+          token: ${{ secrets.AUTHX_VERIFIER_REPO_TOKEN }}
+          path: authx-verifier
+          persist-credentials: false
+
+      - name: Checkout white-box verifier
+        uses: actions/checkout@v4
+        with:
+          repository: Jankin-Wu/fly-narwhal-whitebox
+          token: ${{ secrets.AUTHX_VERIFIER_REPO_TOKEN }}
+          path: whitebox
+          persist-credentials: false
+
+      - name: Set up GraalVM JDK 21
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '21'
+          distribution: graalvm
+          cache: gradle
+
+      - name: Set up Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
+
+      - name: Run unit tests
+        env:
+          FLY_NARWHAL_API_SECRET: ${{ secrets.FLY_NARWHAL_API_SECRET }}
+          FLY_NARWHAL_BUILD_AUTHX_VERIFIER: '1'
+          FLY_NARWHAL_AUTHX_VERIFIER_DIR: ${{ github.workspace }}/authx-verifier
+          FLY_NARWHAL_API_SECRET_V2: ${{ secrets.FLY_NARWHAL_API_SECRET_V2 }}
+          FLY_NARWHAL_BUILD_WB_VERIFIER: '1'
+          FLY_NARWHAL_WHITEBOX_DIR: ${{ github.workspace }}/whitebox
+        run: |
+          chmod +x gradlew
+          ./gradlew --stacktrace --info :fly-narwhal-core:test :fly-narwhal-web:test
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            fly-narwhal-core/build/reports/**
+            fly-narwhal-core/build/test-results/**
+            fly-narwhal-web/build/reports/**
+            fly-narwhal-web/build/test-results/**
+            build/reports/problems/**
+
+  fpk:
+    name: Signed FPK (${{ matrix.arch }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+            platform: x86
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            platform: arm
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout authx verifier
+        uses: actions/checkout@v4
+        with:
+          repository: Jankin-Wu/fly-narwhal-authx-verifier
+          token: ${{ secrets.AUTHX_VERIFIER_REPO_TOKEN }}
+          path: authx-verifier
+          persist-credentials: false
+
+      - name: Checkout white-box verifier
+        uses: actions/checkout@v4
+        with:
+          repository: Jankin-Wu/fly-narwhal-whitebox
+          token: ${{ secrets.AUTHX_VERIFIER_REPO_TOKEN }}
+          path: whitebox
+          persist-credentials: false
+
+      - name: Set up GraalVM JDK 21
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '21'
+          distribution: graalvm
+          cache: gradle
+
+      - name: Set up Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build native server and verifiers
+        env:
+          FLY_NARWHAL_API_SECRET: ${{ secrets.FLY_NARWHAL_API_SECRET }}
+          FLY_NARWHAL_BUILD_AUTHX_VERIFIER: '1'
+          FLY_NARWHAL_AUTHX_VERIFIER_DIR: ${{ github.workspace }}/authx-verifier
+          FLY_NARWHAL_API_SECRET_V2: ${{ secrets.FLY_NARWHAL_API_SECRET_V2 }}
+          FLY_NARWHAL_BUILD_WB_VERIFIER: '1'
+          FLY_NARWHAL_WHITEBOX_DIR: ${{ github.workspace }}/whitebox
+        run: |
+          chmod +x gradlew
+          ./gradlew --stacktrace --info \
+            :fly-narwhal-web:linkNativeBinary \
+            :fly-narwhal-web:verifyAuthxVerifierBinary \
+            :fly-narwhal-web:verifyWbVerifierBinary
+
+      - name: Validate native artifacts
+        run: |
+          set -euo pipefail
+          NATIVE_DIR=fly-narwhal-web/build/native/nativeCompile
+          AUTHX=fly-narwhal-web/build/generated-resources/authx-verifier/native/authx/linux-${{ matrix.arch }}/flynarwhal-authx
+          WB=fly-narwhal-web/build/generated-resources/whitebox/native/wb/linux-${{ matrix.arch }}/flynarwhal-wb
+          test -x "$NATIVE_DIR/fly-narwhal-server"
+          test -x "$AUTHX"
+          test -x "$WB"
+          compgen -G "$NATIVE_DIR/lib*.so" >/dev/null
+          if [ "${{ matrix.arch }}" = amd64 ] && grep -aq 'AVX2, BMI1, BMI2, FMA' "$NATIVE_DIR/fly-narwhal-server"; then
+            echo "::error::native image requires AVX2; expected -march=compatibility" >&2
+            exit 1
+          fi
+
+      - name: Prepare fnOS developer certificate
+        env:
+          FNOS_DEV_KEY_B64: ${{ secrets.FNOS_DEV_KEY_B64 }}
+          FNOS_DEV_CERT_B64: ${{ secrets.FNOS_DEV_CERT_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$FNOS_DEV_KEY_B64"
+          test -n "$FNOS_DEV_CERT_B64"
+          umask 077
+          SIGN_DIR="$RUNNER_TEMP/fnos-signing"
+          mkdir -p "$SIGN_DIR"
+          printf '%s' "$FNOS_DEV_KEY_B64" | base64 -d > "$SIGN_DIR/developer.key"
+          printf '%s' "$FNOS_DEV_CERT_B64" | base64 -d > "$SIGN_DIR/developer.crt"
+          chmod 600 "$SIGN_DIR/developer.key" "$SIGN_DIR/developer.crt"
+          echo "FNOS_SIGN_DIR=$SIGN_DIR" >> "$GITHUB_ENV"
+
+      - name: Build signed FPK
+        run: |
+          set -euo pipefail
+          ./fnosAppCenter/build-fpk.sh \
+            --arch "${{ matrix.arch }}" \
+            --platform "${{ matrix.platform }}" \
+            --bin-dir fly-narwhal-web/build/native/nativeCompile \
+            --authx "fly-narwhal-web/build/generated-resources/authx-verifier/native/authx/linux-${{ matrix.arch }}/flynarwhal-authx" \
+            --wb "fly-narwhal-web/build/generated-resources/whitebox/native/wb/linux-${{ matrix.arch }}/flynarwhal-wb" \
+            --key "$FNOS_SIGN_DIR/developer.key" \
+            --cert "$FNOS_SIGN_DIR/developer.crt" \
+            --out-dir dist/fpk
+          test "$(find dist/fpk -maxdepth 1 -type f -name '*.fpk' | wc -l)" -eq 1
+          FPK=$(find dist/fpk -maxdepth 1 -type f -name '*.fpk')
+          tar -tzf "$FPK" | grep -Fx 'META-INF/developer.crt'
+          tar -tzf "$FPK" | grep -Fx 'META-INF/checksums.json'
+          tar -tzf "$FPK" | grep -Fx 'META-INF/signature.json'
+
+      - name: Upload architecture FPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-fpk-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 7
+          path: dist/fpk/*.fpk
+
+      - name: Upload build reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-fpk-build-reports-${{ matrix.arch }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            fly-narwhal-web/build/reports/**
+            fly-narwhal-web/build/test-results/**
+            build/reports/problems/**
+
+  bundle:
+    name: Bundle signed FPKs
+    needs: fpk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download architecture FPKs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: signed-fpk-*
+          path: ${{ runner.temp }}/signed-fpk-raw
+          merge-multiple: true
+
+      - name: Validate and collect signed FPKs
+        run: |
+          set -euo pipefail
+          RAW="$RUNNER_TEMP/signed-fpk-raw"
+          OUT="$RUNNER_TEMP/signed-fpk"
+          mkdir -p "$OUT"
+          find "$RAW" -type f -name '*.fpk' -exec cp {} "$OUT"/ \;
+          test "$(find "$OUT" -maxdepth 1 -type f -name '*.fpk' | wc -l)" -eq 2
+          test "$(find "$OUT" -maxdepth 1 -type f -name '*.amd64.*.fpk' | wc -l)" -eq 1
+          test "$(find "$OUT" -maxdepth 1 -type f -name '*.arm64.*.fpk' | wc -l)" -eq 1
+          for fpk in "$OUT"/*.fpk; do
+            tar -tzf "$fpk" | grep -Fx 'META-INF/developer.crt'
+            tar -tzf "$fpk" | grep -Fx 'META-INF/checksums.json'
+            tar -tzf "$fpk" | grep -Fx 'META-INF/signature.json'
+          done
+          (cd "$OUT" && sha256sum ./*.fpk > SHA256SUMS)
+          echo "SIGNED_FPK_DIR=$OUT" >> "$GITHUB_ENV"
+
+      - name: Upload signed FPK bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-fpk
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            ${{ env.SIGNED_FPK_DIR }}/*.fpk
+            ${{ env.SIGNED_FPK_DIR }}/SHA256SUMS
