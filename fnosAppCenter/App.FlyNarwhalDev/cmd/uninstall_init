@@ -1,5 +1,47 @@
 #!/bin/bash
+# 卸载前按向导选择清理开发版的数据与日志。
 
-### This script is called after the user uninstalls the application.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_HOME="$(dirname "${SCRIPT_DIR}")"
+APPNAME="$(basename "${APP_HOME}")"
+TEMP_LOG="${TRIM_TEMP_LOGFILE:-/dev/null}"
+
+log_error() {
+    printf '%s\n' "$1" >> "${TEMP_LOG}"
+}
+
+clear_share_contents() {
+    local share_link="$1"
+    local leaf="$2"
+    local resolved=""
+
+    [ -e "${share_link}" ] || return 0
+    resolved="$(readlink -f -- "${share_link}")" || {
+        log_error "无法解析待删除目录：${share_link}"
+        return 1
+    }
+
+    # 只允许清理由本应用声明的共享目录，避免异常软链接越界删除。
+    case "${resolved}" in
+        /vol[0-9]*/@appshare/"${APPNAME}"/"${leaf}") ;;
+        *)
+            log_error "拒绝删除不属于本应用的目录：${resolved}"
+            return 1
+            ;;
+    esac
+
+    find "${resolved}" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + || {
+        log_error "清理目录失败：${resolved}"
+        return 1
+    }
+}
+
+if [ "${wizard_keep_data:-true}" = "false" ]; then
+    clear_share_contents "${APP_HOME}/shares/data" "data" || exit 1
+fi
+
+if [ "${wizard_keep_logs:-true}" = "false" ]; then
+    clear_share_contents "${APP_HOME}/shares/logs" "logs" || exit 1
+fi
 
 exit 0

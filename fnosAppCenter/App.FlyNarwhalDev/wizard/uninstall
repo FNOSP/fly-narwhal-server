@@ -1,0 +1,23 @@
+[
+  {
+    "stepTitle": "卸载设置",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "请选择卸载后需要保留的内容。关闭开关后，对应内容将被永久删除且无法恢复。"
+      },
+      {
+        "type": "switch",
+        "field": "wizard_keep_data",
+        "label": "保留媒体库数据与应用设置",
+        "initValue": "true"
+      },
+      {
+        "type": "switch",
+        "field": "wizard_keep_logs",
+        "label": "保留运行日志",
+        "initValue": "true"
+      }
+    ]
+  }
+]
