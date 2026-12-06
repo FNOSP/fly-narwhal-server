@@ -75,20 +75,17 @@ class ThumbnailScanConfigServiceTest {
     }
 
     @Test
-    void rejectsMissingOrInvalidCronRegardlessOfEnabled() {
+    void rejectsMissingOrInvalidCronWhenEnabling() {
         ThumbnailScanConfig row = existingRow();
         when(mapper.selectById(ThumbnailScanConfig.SINGLETON_ID)).thenReturn(row);
 
         IllegalArgumentException enabledEmpty = assertThrows(IllegalArgumentException.class,
                 () -> service.save(true, "", List.of("/vol1/media")));
         assertEquals("cron expression is required", enabledEmpty.getMessage());
-        IllegalArgumentException disabledEmpty = assertThrows(IllegalArgumentException.class,
-                () -> service.save(false, "   ", null));
-        assertEquals("cron expression is required", disabledEmpty.getMessage());
         assertThrows(IllegalArgumentException.class,
                 () -> service.save(true, "every morning", List.of("/vol1/media")));
         assertThrows(IllegalArgumentException.class,
-                () -> service.save(false, "every morning", List.of("/vol1/media")));
+                () -> service.save(true, "every morning", List.of()));
 
         assertEquals(Boolean.FALSE, row.getEnabled());
         assertNull(row.getCronExpression());
@@ -96,6 +93,19 @@ class ThumbnailScanConfigServiceTest {
         verify(mapper, never()).insert(any(ThumbnailScanConfig.class));
         verify(mapper, never()).updateById(any(ThumbnailScanConfig.class));
         verify(publisher, never()).publishEvent(any(ThumbnailScanConfigChangedEvent.class));
+    }
+
+    @Test
+    void disabledSaveStoresFoldersWithoutValidatingCron() {
+        ThumbnailScanConfig row = existingRow();
+        when(mapper.selectById(ThumbnailScanConfig.SINGLETON_ID)).thenReturn(row);
+
+        ThumbnailScanConfig saved = service.save(false, "", List.of("/vol1/media"));
+
+        assertFalse(saved.getEnabled());
+        assertEquals("", saved.getCronExpression());
+        assertEquals(List.of("/vol1/media"), service.readDirs(saved));
+        verify(mapper).updateById(saved);
     }
 
     @Test
@@ -136,6 +146,32 @@ class ThumbnailScanConfigServiceTest {
         List<String> dirs = service.readDirs(saved);
         assertEquals(List.of("/vol1/media", "/vol2/movies"), dirs);
         verify(publisher).publishEvent(any(ThumbnailScanConfigChangedEvent.class));
+    }
+
+    @Test
+    void saveDirsPersistsFoldersWithoutTouchingTheSchedule() {
+        ThumbnailScanConfig row = existingRow();
+        row.setCronExpression("0 0 3 * * ?");
+        when(mapper.selectById(ThumbnailScanConfig.SINGLETON_ID)).thenReturn(row);
+
+        ThumbnailScanConfig saved = service.saveDirs(List.of(" /vol1/./media/ ", "/vol2/movies"));
+
+        assertFalse(saved.getEnabled());
+        assertEquals("0 0 3 * * ?", saved.getCronExpression());
+        assertEquals(List.of("/vol1/media", "/vol2/movies"), service.readDirs(saved));
+        verify(mapper).updateById(saved);
+        verify(publisher, never()).publishEvent(any(ThumbnailScanConfigChangedEvent.class));
+    }
+
+    @Test
+    void saveDirsRequiresAtLeastOneDirectory() {
+        when(mapper.selectById(ThumbnailScanConfig.SINGLETON_ID)).thenReturn(existingRow());
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.saveDirs(List.of("  ")));
+
+        assertEquals("at least one scan directory is required", error.getMessage());
+        verify(mapper, never()).updateById(any(ThumbnailScanConfig.class));
     }
 
     @Test

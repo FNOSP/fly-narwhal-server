@@ -98,6 +98,32 @@ class ThumbnailScanControllerTest {
     }
 
     @Test
+    void saveDirsPersistsOnlyTheFolders() {
+        ThumbnailScanConfig row = new ThumbnailScanConfig();
+        when(configService.saveDirs(List.of("/vol1/drafts"))).thenReturn(row);
+        when(configService.toResponse(row)).thenReturn(response());
+        ThumbnailScanConfigRequest request = new ThumbnailScanConfigRequest();
+        request.setDirs(List.of("/vol1/drafts"));
+
+        Result<ThumbnailScanConfigResponse> result = controller.saveDirs(request);
+
+        assertTrue(result.isSuccess());
+        verify(configService).saveDirs(List.of("/vol1/drafts"));
+        verify(configService, never()).save(any(), any(), any());
+    }
+
+    @Test
+    void saveDirsRejectsAnEmptyListWithTheReason() {
+        when(configService.saveDirs(any()))
+                .thenThrow(new IllegalArgumentException("at least one scan directory is required"));
+
+        Result<ThumbnailScanConfigResponse> result = controller.saveDirs(null);
+
+        assertFalse(result.isSuccess());
+        assertTrue(result.getMsg().contains("at least one scan directory"));
+    }
+
+    @Test
     void triggerRequiresConfiguredDirectories() {
         ThumbnailScanConfig row = new ThumbnailScanConfig();
         when(configService.getOrCreate()).thenReturn(row);
@@ -157,23 +183,17 @@ class ThumbnailScanControllerTest {
     }
 
     @Test
-    void triggerScansRequestedDirectoriesWithoutSavingTheSchedule() {
+    void triggerRejectsDirectoriesThatAreNotSaved() {
         ThumbnailScanConfig row = new ThumbnailScanConfig();
         when(configService.getOrCreate()).thenReturn(row);
-        when(configService.createQueuedRun(any())).thenReturn(queuedRun());
-        when(worker.enqueue(any())).thenReturn(ThumbnailScanWorker.EnqueueResult.ENQUEUED);
-        when(configService.toResponse(row)).thenReturn(response());
+        when(configService.readDirs(row)).thenReturn(List.of("/vol1/media"));
         ThumbnailScanConfigRequest request = new ThumbnailScanConfigRequest();
         request.setDirs(List.of("/vol1/drafts"));
 
         Result<ThumbnailScanConfigResponse> result = controller.triggerScan(request);
 
-        assertTrue(result.isSuccess());
-        ArgumentCaptor<ThumbnailScanWorker.ScanRequest> captor =
-                ArgumentCaptor.forClass(ThumbnailScanWorker.ScanRequest.class);
-        verify(worker).enqueue(captor.capture());
-        assertEquals(List.of("/vol1/drafts"), captor.getValue().dirs());
-        verify(configService, never()).save(any(), any(), any());
+        assertFalse(result.isSuccess());
+        verify(worker, never()).enqueue(any());
     }
 
     @Test

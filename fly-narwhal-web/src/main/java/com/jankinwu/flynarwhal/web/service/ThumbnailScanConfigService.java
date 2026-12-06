@@ -74,8 +74,10 @@ public class ThumbnailScanConfigService {
     }
 
     /**
-     * Validate and persist. Every save requires a parsable cron expression;
-     * enabling additionally requires at least one directory.
+     * Validate and persist. Enabling the schedule requires a parsable cron
+     * expression and at least one directory; a disabled schedule is saved as
+     * typed without validating its cron, so folders can be set up before the
+     * schedule is switched on.
      *
      * @throws IllegalArgumentException with a user-presentable reason
      */
@@ -83,12 +85,14 @@ public class ThumbnailScanConfigService {
         boolean enable = Boolean.TRUE.equals(enabled);
         String trimmedCron = cron == null ? "" : cron.trim();
         List<String> normalized = normalizeDirs(dirs);
-        if (trimmedCron.isEmpty()) {
-            throw new IllegalArgumentException("cron expression is required");
-        }
-        CronSupport.parseOrThrow(trimmedCron);
-        if (enable && normalized.isEmpty()) {
-            throw new IllegalArgumentException("at least one scan directory is required");
+        if (enable) {
+            if (trimmedCron.isEmpty()) {
+                throw new IllegalArgumentException("cron expression is required");
+            }
+            CronSupport.parseOrThrow(trimmedCron);
+            if (normalized.isEmpty()) {
+                throw new IllegalArgumentException("at least one scan directory is required");
+            }
         }
         String dirsJson = writeDirsJson(normalized);
         if (dirsJson.length() > SCAN_DIRS_JSON_MAX_CHARS) {
@@ -103,6 +107,31 @@ public class ThumbnailScanConfigService {
         mapper.updateById(row);
         log.info("Thumbnail scan config saved: enabled={}, cron={}, dirs={}", enable, trimmedCron, normalized.size());
         eventPublisher.publishEvent(new ThumbnailScanConfigChangedEvent());
+        return row;
+    }
+
+    /**
+     * Persist only the scan folders. The enabled flag and cron expression are
+     * untouched: a manual scan may save the dialog's folder edits without a
+     * complete schedule.
+     *
+     * @throws IllegalArgumentException with a user-presentable reason
+     */
+    public synchronized ThumbnailScanConfig saveDirs(List<String> dirs) {
+        List<String> normalized = normalizeDirs(dirs);
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException("at least one scan directory is required");
+        }
+        String dirsJson = writeDirsJson(normalized);
+        if (dirsJson.length() > SCAN_DIRS_JSON_MAX_CHARS) {
+            throw new IllegalArgumentException("too many scan directories");
+        }
+
+        ThumbnailScanConfig row = getOrCreate();
+        row.setScanDirs(dirsJson);
+        row.setUpdateTime(LocalDateTime.now());
+        mapper.updateById(row);
+        log.info("Thumbnail scan directories saved: {}", normalized.size());
         return row;
     }
 

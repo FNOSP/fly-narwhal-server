@@ -11,6 +11,7 @@ class WriteConfigEndpointsTest {
     void configWritesAreBlocked() {
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/analysis/smart-skip-config"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/analysis/thumbnails/scan/config"));
+        assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/analysis/thumbnails/scan/config/dirs"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/analysis/thumbnails/scan/trigger"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/danmu/source-config/dandan"));
         assertTrue(WriteConfigEndpoints.isWriteConfig("POST", "/api/danmu/source-config/dandan-account"));

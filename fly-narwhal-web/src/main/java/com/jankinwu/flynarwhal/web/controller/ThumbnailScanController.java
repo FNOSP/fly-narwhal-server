@@ -49,9 +49,11 @@ public class ThumbnailScanController {
     }
 
     /**
-     * Save the configuration. The server is the authoritative cron validator:
-     * an unparsable expression (or enabling without directories) is rejected
-     * with the parse reason instead of being stored.
+     * Save the configuration. The server is the authoritative cron validator
+     * when the schedule is enabled: an unparsable expression (or enabling
+     * without directories) is rejected with the parse reason instead of being
+     * stored. A disabled schedule is stored as typed, so folders can be
+     * prepared before the switch is turned on.
      */
     @PostMapping("/config")
     public Result<ThumbnailScanConfigResponse> saveConfig(@RequestBody ThumbnailScanConfigRequest request) {
@@ -68,23 +70,47 @@ public class ThumbnailScanController {
     }
 
     /**
+     * Save only the scan directories. Used when a manual scan needs the
+     * dialog's folder edits persisted first: the schedule (enabled flag and
+     * cron expression) is left exactly as stored, so a blank or draft cron
+     * never blocks a manual run.
+     */
+    @PostMapping("/config/dirs")
+    public Result<ThumbnailScanConfigResponse> saveDirs(@RequestBody(required = false) ThumbnailScanConfigRequest request) {
+        try {
+            ThumbnailScanConfig row = configService.saveDirs(
+                    request == null ? null : request.getDirs());
+            return Result.success(configService.toResponse(row));
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage());
+        } catch (Exception e) {
+            log.error("Error saving thumbnail scan directories", e);
+            return Result.error("Error: " + e.getMessage());
+        }
+    }
+
+    /**
      * Queue a scan now. Idempotent under concurrency: a scan already queued is
      * not duplicated, one already running pushes this behind it — two scans
-     * never overlap. Explicit request directories apply only to this manual run
-     * and do not depend on the saved schedule or its cron expression. Older
-     * clients that omit them continue to use the saved directories.
+     * never overlap. Requires saved directories; the schedule switch does not
+     * gate manual runs.
      */
     @PostMapping("/trigger")
     public Result<ThumbnailScanConfigResponse> triggerScan(@RequestBody(required = false) ThumbnailScanConfigRequest request) {
         try {
             ThumbnailScanConfig row = configService.getOrCreate();
-            List<String> requested = request == null
-                    ? List.of()
-                    : ThumbnailScanConfigService.normalizeDirs(request.getDirs());
-            List<String> scanDirs = requested.isEmpty() ? configService.readDirs(row) : requested;
-            if (scanDirs.isEmpty()) {
+            List<String> dirs = configService.readDirs(row);
+            if (dirs.isEmpty()) {
                 return Result.error("no scan directories configured");
             }
+            // Without a save first, the dialog's unsaved draft would be scanned instead of the
+            // visible directories, so the client may send the list it is showing.
+            List<String> requested = request == null ? List.of() : ThumbnailScanConfigService.normalizeDirs(request.getDirs());
+            List<String> unknown = requested.stream().filter(dir -> !dirs.contains(dir)).toList();
+            if (!unknown.isEmpty()) {
+                return Result.error("scan directories are not saved: " + String.join(", ", unknown));
+            }
+            List<String> scanDirs = requested.isEmpty() ? dirs : requested;
             // The run row is opened before the worker sees the request, so the
             // response carries the id the client then polls by (GET /runs/{id}).
             ThumbnailScanRun run = configService.createQueuedRun(ThumbnailScanWorker.ScanRequest.SOURCE_MANUAL);
