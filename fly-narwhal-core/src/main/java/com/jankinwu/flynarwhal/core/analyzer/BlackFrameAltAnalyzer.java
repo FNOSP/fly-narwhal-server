@@ -61,8 +61,8 @@ public class BlackFrameAltAnalyzer {
 
     private List<CreditScene> detectCreditScenes(List<BlackFrame> frames, int minimumPercentage) {
         List<CreditScene> scenes = new ArrayList<>();
-        BlackFrame sceneStart = null;
-        BlackFrame lastBlack = null;
+        int sceneStart = -1;
+        int lastBlack = -1;
 
         // Normalize threshold
         frames.sort(Comparator.comparingInt(BlackFrame::getPercentage));
@@ -71,32 +71,34 @@ public class BlackFrameAltAnalyzer {
         int minimum = (minimumPercentage * (100 - floor) / 100) + floor;
         int sceneChange = (95 * (100 - floor) / 100) + floor;
 
-        // Sort back by frame/time for sequential processing
-        frames.sort(Comparator.comparingInt(BlackFrame::getFrame));
+        // Sort back by media time for sequential processing. Frame numbers are not a
+        // safe order: ffmpeg restarts the blackframe counter when it rebuilds the
+        // filtergraph (upstream #1143).
+        frames.sort(Comparator.comparingDouble(BlackFrame::getTime));
 
         for (int i = 0; i < frames.size(); i++) {
             BlackFrame frame = frames.get(i);
             boolean isBlack = frame.getPercentage() >= minimum;
 
-            if (isBlack && sceneStart == null) {
-                sceneStart = frame;
-                lastBlack = frame;
+            if (isBlack && sceneStart < 0) {
+                sceneStart = i;
+                lastBlack = i;
             } else if (isBlack) {
-                lastBlack = frame;
-            } else if (sceneStart != null && lastBlack != null &&
-                    (i == frames.size() - 1 || frame.getFrame() - lastBlack.getFrame() > 5)) {
+                lastBlack = i;
+            } else if (sceneStart >= 0 && lastBlack >= 0 &&
+                    (i == frames.size() - 1 || i - lastBlack > 5)) {
 
-                if (lastBlack.getFrame() - sceneStart.getFrame() >= 5) {
-                    scenes.add(new CreditScene(sceneStart.getFrame(), lastBlack.getFrame(),
-                            sceneStart.getTime(), lastBlack.getTime()));
+                if (lastBlack - sceneStart >= 5) {
+                    scenes.add(new CreditScene(sceneStart, lastBlack,
+                            frames.get(sceneStart).getTime(), frames.get(lastBlack).getTime()));
                 }
-                sceneStart = null;
+                sceneStart = -1;
             }
         }
 
-        if (sceneStart != null && lastBlack != null && lastBlack.getFrame() - sceneStart.getFrame() >= 5) {
-             scenes.add(new CreditScene(sceneStart.getFrame(), lastBlack.getFrame(),
-                            sceneStart.getTime(), lastBlack.getTime()));
+        if (sceneStart >= 0 && lastBlack >= 0 && lastBlack - sceneStart >= 5) {
+            scenes.add(new CreditScene(sceneStart, lastBlack,
+                    frames.get(sceneStart).getTime(), frames.get(lastBlack).getTime()));
         }
 
         if (scenes.size() <= 1) {
@@ -110,7 +112,7 @@ public class BlackFrameAltAnalyzer {
         for (int i = 1; i < scenes.size(); i++) {
             CreditScene scene = scenes.get(i);
             if (scene.getStartTime() - current.getEndTime() <= maximumTimeSkip) {
-                current = new CreditScene(current.getStartFrame(), scene.getEndFrame(),
+                current = new CreditScene(current.getStartIndex(), scene.getEndIndex(),
                         current.getStartTime(), scene.getEndTime());
             } else {
                 merged.add(current);
@@ -122,19 +124,18 @@ public class BlackFrameAltAnalyzer {
         // Find transition frame
         List<CreditScene> finalScenes = new ArrayList<>();
         for (CreditScene scene : merged) {
-            int startFrame = scene.getStartFrame();
-            int endFrame = scene.getEndFrame();
+            int startIndex = scene.getStartIndex();
             double startTime = scene.getStartTime();
-            double endTime = scene.getEndTime();
 
-            for (BlackFrame frame : frames) {
-                if (frame.getFrame() >= startFrame && frame.getFrame() <= endFrame && frame.getPercentage() >= sceneChange) {
-                    startFrame = frame.getFrame();
+            for (int i = scene.getStartIndex(); i <= scene.getEndIndex() && i < frames.size(); i++) {
+                BlackFrame frame = frames.get(i);
+                if (frame.getPercentage() >= sceneChange) {
+                    startIndex = i;
                     startTime = frame.getTime();
                     break;
                 }
             }
-            finalScenes.add(new CreditScene(startFrame, endFrame, startTime, endTime));
+            finalScenes.add(new CreditScene(startIndex, scene.getEndIndex(), startTime, scene.getEndTime()));
         }
 
         return finalScenes;

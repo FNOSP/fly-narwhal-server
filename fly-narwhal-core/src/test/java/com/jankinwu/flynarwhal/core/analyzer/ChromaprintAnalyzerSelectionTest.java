@@ -64,6 +64,104 @@ class ChromaprintAnalyzerSelectionTest {
         assertTrue(lhsRecap.getStart() < lhsIntro.getStart());
     }
 
+    @Test
+    void shiftedOverlapIncludesSamplesPastTheShorterFingerprint() {
+        ChromaprintAnalyzer analyzer = new ChromaprintAnalyzer(new FFmpegWrapper(), CONFIG);
+
+        int lhsLength = 1000;
+        int rhsLength = 1200;
+        int shift = 30;
+        int[] lhs = new int[lhsLength];
+        int[] rhs = new int[rhsLength];
+        for (int i = 0; i < lhsLength; i++) lhs[i] = point(3, i);
+        for (int i = 0; i < rhsLength; i++) rhs[i] = point(4, i);
+        // The shared theme runs to the very end of the shorter (LHS) fingerprint.
+        for (int i = 400; i < lhsLength; i++) {
+            lhs[i] = point(1, i);
+            rhs[i + shift] = point(1, i);
+        }
+
+        var result = analyzer.compareEpisodes(
+                "/lhs.mkv", lhs, "/rhs.mkv", rhs, AnalysisMode.INTRODUCTION, 200, 240);
+        var segment = result.get("/lhs.mkv");
+
+        assertNotNull(segment);
+        assertTrue(segment.isValid());
+        // The match must reach LHS sample 999. The old min(lengths) - |shift| bound
+        // stopped 30 samples early and cut ~3.7s off the segment end (upstream #1161).
+        assertEquals(999 * 0.1238, segment.getEnd(), 0.2);
+    }
+
+    @Test
+    void longRunsBridgeAShortGapOutsideRecap() {
+        ChromaprintAnalyzer analyzer = new ChromaprintAnalyzer(new FFmpegWrapper(), CONFIG);
+        int n = 400;
+        int[] lhs = new int[n];
+        int[] rhs = new int[n];
+        for (int i = 0; i < n; i++) {
+            lhs[i] = point(3, i);
+            rhs[i] = point(4, i);
+        }
+        // Two ~9.9s runs separated by ~4.1s (beyond MaximumTimeSkip, within half the
+        // shorter run), so only the bridge can recover the whole shared theme (#1129).
+        for (int i = 50; i < 130; i++) {
+            lhs[i] = point(1, i);
+            rhs[i] = point(1, i);
+        }
+        for (int i = 162; i < 242; i++) {
+            lhs[i] = point(1, i);
+            rhs[i] = point(1, i);
+        }
+
+        var intro = analyzer.compareEpisodes(
+                "/lhs.mkv", lhs, "/rhs.mkv", rhs, AnalysisMode.INTRODUCTION, 120, 120).get("/lhs.mkv");
+
+        assertNotNull(intro);
+        assertTrue(intro.isValid());
+        assertEquals(241 * 0.1238, intro.getEnd(), 0.2);
+
+        // Recap needs only where its sting starts and never bridges (upstream #1130).
+        var recap = analyzer.compareEpisodes(
+                "/lhs.mkv", lhs, "/rhs.mkv", rhs, AnalysisMode.RECAP, 120, 120).get("/lhs.mkv");
+        assertNotNull(recap);
+        assertTrue(recap.isValid());
+        assertEquals(129 * 0.1238, recap.getEnd(), 0.2);
+    }
+
+    @Test
+    void creditsJoinsAnEarlierAlignmentWithinTheMergeGap() {
+        ChromaprintAnalyzer analyzer = new ChromaprintAnalyzer(new FFmpegWrapper(), CONFIG);
+        int n = 420;
+        int[] lhs = new int[n];
+        int[] rhs = new int[n];
+        for (int i = 0; i < n; i++) {
+            lhs[i] = point(5, i);
+            rhs[i] = point(6, i);
+        }
+        // Styled end-title part: lhs [50,180), matched in rhs at shift -10.
+        for (int i = 50; i < 180; i++) {
+            lhs[i] = point(1, i);
+            rhs[i - 10] = point(1, i);
+        }
+        // Roll: lhs [220,380), matched in rhs at shift 0.
+        for (int i = 220; i < 380; i++) {
+            lhs[i] = point(2, i);
+            rhs[i] = point(2, i);
+        }
+
+        var credits = analyzer.compareEpisodes(
+                "/lhs.mkv", lhs, "/rhs.mkv", rhs, AnalysisMode.CREDITS, 120, 120).get("/lhs.mkv");
+
+        assertNotNull(credits);
+        assertTrue(credits.isValid());
+        // The longest region (the roll, ~19.8s) grew to include the styled part
+        // before it, so the credits run well past the roll alone (upstream #1150).
+        assertTrue(credits.getDuration() > (380 - 220) * 0.1238 + 5,
+                "credits duration " + credits.getDuration() + " did not include the styled part");
+        assertTrue(credits.getStart() <= 120 - 220 * 0.1238,
+                "credits start " + credits.getStart() + " is after the roll's start");
+    }
+
     /** Murmur-style mixing so distinct points differ in many bits (XOR well above maximumFingerprintPointDifferences). */
     private static int point(int seed, int i) {
         int x = seed * 0x9E3779B9 + i * 0x85EBCA77;

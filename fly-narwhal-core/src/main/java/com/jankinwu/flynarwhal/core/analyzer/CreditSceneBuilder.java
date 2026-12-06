@@ -111,8 +111,8 @@ public final class CreditSceneBuilder {
             }
 
             scenes.add(new CreditScene(
-                    findStartFrame(ordered, candidate, startTime, minimum),
-                    findEndFrame(ordered, candidate, endTime, minimum),
+                    findStartIndex(ordered, candidate, startTime, minimum),
+                    findEndIndex(ordered, candidate, endTime, minimum),
                     startTime,
                     endTime));
         }
@@ -120,13 +120,22 @@ public final class CreditSceneBuilder {
         return scenes;
     }
 
-    private static List<BlackFrame> sortFrames(List<BlackFrame> frames) {
+    /**
+     * Scan order, by media time. The blackframe counter restarts whenever ffmpeg
+     * rebuilds its filtergraph, so frame numbers are not a reliable ordering key
+     * (upstream #1143).
+     */
+    public static List<BlackFrame> orderFrames(List<BlackFrame> frames) {
         if (frames == null || frames.isEmpty()) {
             return new ArrayList<>();
         }
         List<BlackFrame> ordered = new ArrayList<>(frames);
-        ordered.sort(Comparator.comparingInt(BlackFrame::getFrame));
+        ordered.sort(Comparator.comparingDouble(BlackFrame::getTime));
         return ordered;
+    }
+
+    private static List<BlackFrame> sortFrames(List<BlackFrame> frames) {
+        return orderFrames(frames);
     }
 
     private static List<CreditScene> findRawScenes(List<BlackFrame> frames, int minimum) {
@@ -136,31 +145,34 @@ public final class CreditSceneBuilder {
         }
 
         double maximumInRunGap = estimateMaximumInRunGap(frames);
-        BlackFrame sceneStart = null;
-        BlackFrame lastBlack = null;
+        int sceneStart = -1;
+        int lastBlack = -1;
 
-        for (BlackFrame frame : frames) {
+        for (int i = 0; i < frames.size(); i++) {
+            BlackFrame frame = frames.get(i);
             boolean isBlack = frame.getPercentage() >= minimum;
             if (!isBlack) {
                 continue;
             }
 
-            if (sceneStart == null || lastBlack == null) {
-                sceneStart = frame;
-                lastBlack = frame;
+            if (sceneStart < 0 || lastBlack < 0) {
+                sceneStart = i;
+                lastBlack = i;
                 continue;
             }
 
-            if (frame.getTime() - lastBlack.getTime() > maximumInRunGap) {
-                scenes.add(new CreditScene(sceneStart.getFrame(), lastBlack.getFrame(), sceneStart.getTime(), lastBlack.getTime()));
-                sceneStart = frame;
+            if (frame.getTime() - frames.get(lastBlack).getTime() > maximumInRunGap) {
+                scenes.add(new CreditScene(sceneStart, lastBlack,
+                        frames.get(sceneStart).getTime(), frames.get(lastBlack).getTime()));
+                sceneStart = i;
             }
 
-            lastBlack = frame;
+            lastBlack = i;
         }
 
-        if (sceneStart != null && lastBlack != null) {
-            scenes.add(new CreditScene(sceneStart.getFrame(), lastBlack.getFrame(), sceneStart.getTime(), lastBlack.getTime()));
+        if (sceneStart >= 0 && lastBlack >= 0) {
+            scenes.add(new CreditScene(sceneStart, lastBlack,
+                    frames.get(sceneStart).getTime(), frames.get(lastBlack).getTime()));
         }
 
         return scenes;
@@ -176,7 +188,7 @@ public final class CreditSceneBuilder {
 
         for (int i = 1; i < scenes.size(); i++) {
             CreditScene scene = scenes.get(i);
-            CreditScene mergedScene = new CreditScene(current.getStartFrame(), scene.getEndFrame(), current.getStartTime(), scene.getEndTime());
+            CreditScene mergedScene = new CreditScene(current.getStartIndex(), scene.getEndIndex(), current.getStartTime(), scene.getEndTime());
             if (scene.getStartTime() - current.getEndTime() <= CreditDetectionPolicy.MAXIMUM_SCENE_MERGE_GAP_SECONDS
                     && CreditSceneMetrics.calculate(frames, mergedScene, minimum).meetsDensity(minimumDensity)) {
                 current = mergedScene;
@@ -194,29 +206,29 @@ public final class CreditSceneBuilder {
         List<CreditScene> finalScenes = new ArrayList<>(scenes.size());
         int searchStart = 0;
         for (CreditScene scene : scenes) {
-            int startFrame = scene.getStartFrame();
+            int startIndex = scene.getStartIndex();
             double startTime = scene.getStartTime();
 
             for (int i = searchStart; i < frames.size(); i++) {
                 BlackFrame frame = frames.get(i);
-                if (frame.getFrame() > scene.getEndFrame()) {
+                if (i > scene.getEndIndex()) {
                     break;
                 }
 
-                if (frame.getFrame() >= startFrame) {
+                if (i >= startIndex) {
                     if (searchStart < i) {
                         searchStart = i;
                     }
 
                     if (frame.getPercentage() >= sceneChange) {
-                        startFrame = frame.getFrame();
+                        startIndex = i;
                         startTime = frame.getTime();
                         break;
                     }
                 }
             }
 
-            finalScenes.add(new CreditScene(startFrame, scene.getEndFrame(), startTime, scene.getEndTime()));
+            finalScenes.add(new CreditScene(startIndex, scene.getEndIndex(), startTime, scene.getEndTime()));
         }
 
         return finalScenes;
@@ -235,35 +247,25 @@ public final class CreditSceneBuilder {
         return boundary != null && CreditsBoundaryHelper.shouldRefineBoundary(scene, boundary.lastKeyframeTime(), minimumDuration);
     }
 
-    private static int findStartFrame(List<BlackFrame> frames, CreditScene scene, double startTime, int minimum) {
-        for (BlackFrame frame : frames) {
-            if (frame.getFrame() < scene.getStartFrame()) {
-                continue;
-            }
-            if (frame.getFrame() > scene.getEndFrame()) {
-                break;
-            }
+    private static int findStartIndex(List<BlackFrame> frames, CreditScene scene, double startTime, int minimum) {
+        for (int i = Math.max(0, scene.getStartIndex()); i <= scene.getEndIndex() && i < frames.size(); i++) {
+            BlackFrame frame = frames.get(i);
             if (frame.getTime() >= startTime && frame.getPercentage() >= minimum) {
-                return frame.getFrame();
+                return i;
             }
         }
-        return scene.getEndFrame();
+        return scene.getEndIndex();
     }
 
-    private static int findEndFrame(List<BlackFrame> frames, CreditScene scene, double endTime, int minimum) {
-        int endFrame = scene.getStartFrame();
-        for (BlackFrame frame : frames) {
-            if (frame.getFrame() < scene.getStartFrame()) {
-                continue;
-            }
-            if (frame.getFrame() > scene.getEndFrame()) {
-                break;
-            }
+    private static int findEndIndex(List<BlackFrame> frames, CreditScene scene, double endTime, int minimum) {
+        int endIndex = Math.max(0, scene.getStartIndex());
+        for (int i = Math.max(0, scene.getStartIndex()); i <= scene.getEndIndex() && i < frames.size(); i++) {
+            BlackFrame frame = frames.get(i);
             if (frame.getTime() <= endTime && frame.getPercentage() >= minimum) {
-                endFrame = frame.getFrame();
+                endIndex = i;
             }
         }
-        return endFrame;
+        return endIndex;
     }
 
     private static double estimateMaximumInRunGap(List<BlackFrame> frames) {

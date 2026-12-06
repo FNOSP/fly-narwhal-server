@@ -127,8 +127,8 @@ class CreditSceneBuilderTest {
         assertEquals(1, scenes.size());
         assertEquals(9.5, scenes.get(0).getStartTime(), 1e-9);
         assertEquals(45.0, scenes.get(0).getEndTime(), 1e-9);
-        // Start frame is the first keyframe at/after 9.5 with pct >= minimum.
-        assertEquals(100, scenes.get(0).getStartFrame());
+        // Start index is the first keyframe at/after 9.5 with pct >= minimum (t=10, index 5).
+        assertEquals(5, scenes.get(0).getStartIndex());
     }
 
     @Test
@@ -143,5 +143,25 @@ class CreditSceneBuilderTest {
         List<CreditScene> scenes = CreditSceneBuilder.detectIntervalSupportedCreditScenes(
                 frames, List.of(new TimeRange(50, 60)), 85, 15);
         assertTrue(scenes.isEmpty());
+    }
+
+    @Test
+    void blackframeCounterRestartKeepsScenesInMediaOrder() {
+        // The second black run carries frame numbers restarted at 0 (ffmpeg rebuilds the
+        // filtergraph on a mid-file resolution change). Ordering by frame number would put
+        // it before the first run; ordering by media time keeps 10s then 50s (#1143).
+        List<BlackFrame> frames = new ArrayList<>();
+        for (double t = 0; t <= 60; t += 2) {
+            boolean black = (t >= 10 && t <= 18) || (t >= 50 && t <= 58);
+            int frameNumber = t >= 50 ? (int) ((t - 50) * 10) : (int) (t * 10);
+            frames.add(new BlackFrame(black ? 90 : 10, t, frameNumber));
+        }
+
+        List<CreditScene> scenes = CreditSceneBuilder.detectCreditSceneCandidates(frames, 85);
+
+        assertEquals(2, scenes.size());
+        assertEquals(10.0, scenes.get(0).getStartTime(), 1e-9);
+        assertEquals(50.0, scenes.get(1).getStartTime(), 1e-9);
+        assertTrue(scenes.get(0).getStartIndex() < scenes.get(1).getStartIndex());
     }
 }

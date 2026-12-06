@@ -76,6 +76,12 @@ public class YoukuDanmuFetcher extends AbstractDanmuFetcher {
     @Override
     public Map<String, String> getEpisodeUrl(String url) {
         try {
+            // A douban vendor link names the show directly; no single video has
+            // to be resolved first.
+            String directShowId = extractShowId(url);
+            if (directShowId != null) {
+                return episodeUrlsForShow(directShowId);
+            }
             String vid = extractVid(url);
             if (vid == null || vid.isEmpty()) return Map.of();
 
@@ -90,6 +96,24 @@ public class YoukuDanmuFetcher extends AbstractDanmuFetcher {
             }
             if (showId == null || showId.isEmpty()) return Map.of();
 
+            return episodeUrlsForShow(showId);
+        } catch (Exception e) {
+            log.warn("Failed to resolve Youku episode urls for {}: {}", url, String.valueOf(e));
+            return Map.of();
+        }
+    }
+
+    /** {@code showId} query value of a show-scoped link, null for video pages. */
+    static String extractShowId(String url) {
+        if (url == null) return null;
+        Matcher m = Pattern.compile("[?&]showId=([^&]+)").matcher(url);
+        if (!m.find()) return null;
+        String id = m.group(1).trim();
+        return id.isEmpty() ? null : id;
+    }
+
+    private Map<String, String> episodeUrlsForShow(String showId) {
+        try {
             Map<String, String> map = new HashMap<>();
             int page = 1;
             while (page <= 50) {
@@ -119,7 +143,7 @@ public class YoukuDanmuFetcher extends AbstractDanmuFetcher {
 
             return map;
         } catch (Exception e) {
-            log.warn("Failed to resolve Youku episode urls for {}: {}", url, String.valueOf(e));
+            log.warn("Failed to resolve Youku episodes for show={}: {}", showId, String.valueOf(e));
             return Map.of();
         }
     }

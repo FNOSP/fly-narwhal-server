@@ -137,7 +137,7 @@ public class UserSmartSkipConfig {
                 .adjustWindowOutward(adjustWindowOutward != null ? adjustWindowOutward : defaults.getAdjustWindowOutward())
                 .animeDetection(animeDetection != null ? animeDetection : defaults.isAnimeDetection())
                 .scanTimeoutSeconds(scanTimeoutSeconds != null ? scanTimeoutSeconds : defaults.getScanTimeoutSeconds());
-        return builder.build();
+        return builder.build().upgradeLegacyChapterDefaults();
     }
 
     /** Build the stored row from a config; null fields fall back to defaults on read. */

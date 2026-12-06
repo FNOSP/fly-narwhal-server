@@ -35,15 +35,18 @@ public class SegmentHelper {
     }
 
     public Segment adjustSegment(Segment segment, AnalysisMode mode, QueuedEpisode episode, SmartSkipConfig config) {
-        return adjustSegment(segment, mode, episode, config, config.isAdjustIntroBasedOnChapters());
+        return adjustSegment(segment, mode, episode, config, false);
     }
 
     /**
-     * @param useChapters whether chapter-boundary snapping applies; upstream passes
-     *                    false for segments that already came from chapter matching
+     * @param chapterSourced whether the segment came from an authored chapter. Such a
+     *                       range takes the configured offsets and the snaps to the
+     *                       episode start and end, but no chapter, silence or keyframe
+     *                       snap (upstream #1118), so an authored mark cannot drift.
      */
     public Segment adjustSegment(Segment segment, AnalysisMode mode, QueuedEpisode episode,
-                                 SmartSkipConfig config, boolean useChapters) {
+                                 SmartSkipConfig config, boolean chapterSourced) {
+        boolean useChapters = !chapterSourced && config.isAdjustIntroBasedOnChapters();
         if (segment == null || !segment.isValid() || segment.getDuration() <= 0) {
             return segment;
         }
@@ -107,11 +110,11 @@ public class SegmentHelper {
             adjustedEnd = clamp(adjustedEnd, 0, duration);
 
             TimeRange silenceRange = getSearchRange(adjustedEnd, duration, inward, outward);
-            if (config.isAdjustIntroBasedOnSilence()) {
+            if (config.isAdjustIntroBasedOnSilence() && !chapterSourced) {
                 adjustedEnd = adjustEndBySilence(episode, adjustedEnd, silenceRange, config);
             }
 
-            if (config.isSnapToKeyframe()) {
+            if (config.isSnapToKeyframe() && !chapterSourced) {
                 adjustedEnd = snapToNearestKeyframe(episode, adjustedEnd, silenceRange);
             }
         }

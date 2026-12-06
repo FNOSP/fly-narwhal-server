@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jankinwu.flynarwhal.core.danmu.fetcher.AbstractDanmuFetcher;
 import com.jankinwu.flynarwhal.core.danmu.model.DanmuModel;
+import com.jankinwu.flynarwhal.core.danmu.util.EpisodeTitleParser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -67,10 +68,13 @@ public class MiguDanmuFetcher extends AbstractDanmuFetcher {
             JsonNode eps = data.path("datas");
             if (eps.isArray() && !eps.isEmpty()) {
                 for (JsonNode ep : eps) {
-                    String name = ep.path("name").asText("");
                     String pid = ep.path("pID").asText("");
-                    if (!name.isEmpty() && !pid.isEmpty()) {
-                        map.putIfAbsent(name, String.format(WATCH_URL, pid));
+                    if (pid.isEmpty()) continue;
+                    // Key by ordinal: the client asks for an episode number,
+                    // while migu titles the episode 《剧名》第01集：副标题.
+                    String key = episodeKey(ep);
+                    if (key != null) {
+                        map.putIfAbsent(key, String.format(WATCH_URL, pid));
                     }
                 }
                 return map;
@@ -78,14 +82,26 @@ public class MiguDanmuFetcher extends AbstractDanmuFetcher {
             // Single-video payload: datas absent, playing.pID present.
             String name = data.path("name").asText("");
             String pid = data.path("playing").path("pID").asText("");
-            if (!name.isEmpty() && !pid.isEmpty()) {
-                map.put(name, String.format(WATCH_URL, pid));
+            if (!pid.isEmpty()) {
+                if (map.isEmpty()) {
+                    map.put("1", String.format(WATCH_URL, pid));
+                }
+                if (!name.isEmpty()) {
+                    map.put(name, String.format(WATCH_URL, pid));
+                }
             }
             return map;
         } catch (Exception e) {
             log.warn("Failed to resolve Migu episode urls for {}: {}", url, String.valueOf(e));
             return Map.of();
         }
+    }
+
+    private static String episodeKey(JsonNode episode) {
+        int index = episode.path("index").asInt(-1);
+        if (index > 0) return String.valueOf(index);
+        int parsed = EpisodeTitleParser.extractEpisodeNumber(episode.path("name").asText(""));
+        return parsed > 0 ? String.valueOf(parsed) : null;
     }
 
     @Override

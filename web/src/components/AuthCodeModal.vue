@@ -57,7 +57,7 @@ watch(
 
                         <div v-if="code" class="code-row">
                             <input id="auth-code-input" ref="input" class="code-row__input" type="text" readonly :value="code" @focus="$event.target.select()" />
-                            <button class="code-row__copy" type="button" @click="emit('copy')">
+                            <button class="code-row__copy" type="button" :disabled="copied" :class="{ 'code-row__copy--copied': copied }" @click="emit('copy')">
                                 {{ copied ? t.authCode.copied : t.authCode.copy }}
                             </button>
                         </div>
@@ -169,6 +169,18 @@ watch(
 .code-row__copy:hover {
     transform: translateY(-1px);
     box-shadow: var(--shadow-md);
+}
+
+.code-row__copy:disabled {
+    cursor: default;
+    transform: none;
+    box-shadow: none;
+}
+
+.code-row__copy--copied {
+    color: var(--ink-muted);
+    border-color: transparent;
+    background: transparent;
 }
 
 .modal-enter-active,

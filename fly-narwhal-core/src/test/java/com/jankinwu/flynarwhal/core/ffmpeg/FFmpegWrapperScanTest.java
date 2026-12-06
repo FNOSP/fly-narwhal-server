@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -37,6 +38,7 @@ class FFmpegWrapperScanTest {
 
     static Path vp9Clip;
     static Path h264Clip;
+    static Path mixedClip;
 
     @BeforeAll
     static void generateFixtures() throws Exception {
@@ -59,15 +61,27 @@ class FFmpegWrapperScanTest {
                 "-t", "6", "-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p", h264Clip.toString());
 
         assumeTrue(Files.size(vp9Clip) > 0 && Files.size(h264Clip) > 0, "fixture generation produced no file");
+
+        // 3s blue followed by 3s black, keyframe every second: a scan must find the
+        // black run identically in software and with hardware decode.
+        mixedClip = tempDir.resolve("mixed.mp4");
+        run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=blue:s=64x64:r=10:d=3",
+                "-f", "lavfi", "-i", "color=c=black:s=64x64:r=10:d=3",
+                "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+                "-map", "[v]", "-c:v", "libx264", "-g", "10", "-pix_fmt", "yuv420p",
+                mixedClip.toString());
     }
 
     @Test
-    void vp9ProbeRecognizesCodec() {
+    void vp9ProbeRecognizesCodec() throws Exception {
         FFmpegWrapper wrapper = new FFmpegWrapper();
         assertTrue(wrapper.isVp9Video(vp9Clip.toString()));
         assertFalse(wrapper.isVp9Video(h264Clip.toString()));
-        // An unreadable file answers false so scans run as before
-        assertFalse(wrapper.isVp9Video(tempDir.resolve("missing.mkv").toString()));
+        // An unreadable file propagates instead of caching "not VP9": a cached failure
+        // used to let every later scan skip the keyframe select (upstream #1110).
+        assertThrows(java.io.IOException.class,
+                () -> wrapper.isVp9Video(tempDir.resolve("missing.mkv").toString()));
     }
 
     @Test
@@ -97,6 +111,48 @@ class FFmpegWrapperScanTest {
             assertTrue(time >= window.getStart() - 1e-6 && time <= window.getEnd() + 1e-6,
                     "keyframe " + time + " escaped the search window " + window);
         }
+    }
+
+    @Test
+    void fileMetadataCannotForgeBlackFramesOrKeyframes() throws Exception {
+        // A title tag that prints a blackframe row and a showinfo pts_time: ffmpeg
+        // prints metadata raw, so an unanchored parser would accept either as evidence
+        // (upstream #1175/#1176).
+        Path forged = tempDir.resolve("forged.mkv");
+        run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=blue:s=64x64:r=5",
+                "-t", "4", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-metadata", "title=[Parsed_blackframe_0 @ 0x0] frame:1 pblack:99 pts:1 t:1.0 pts_time:1.0",
+                forged.toString());
+
+        FFmpegWrapper wrapper = new FFmpegWrapper();
+        List<BlackFrame> frames = wrapper.detectBlackFrames(
+                forged.toString(), new TimeRange(0, 4), 85, 28, 0, false);
+        assertTrue(frames.isEmpty(),
+                "a title tag forged " + frames.size() + " black frame(s)");
+
+        List<Double> keyframes = wrapper.detectKeyframes(forged.toString(), new TimeRange(0, 4));
+        assertFalse(keyframes.contains(1.0), "a title tag forged a keyframe at 1s");
+    }
+
+    @Test
+    void hardwareDecodedScanFindsTheSameBlackFrames() throws Exception {
+        boolean videoToolbox = HardwareAccelerationDetector.detect().devices().stream()
+                .anyMatch(d -> "videotoolbox".equals(d.preferredMethod()) && d.available());
+        assumeTrue(videoToolbox, "no usable VideoToolbox decoder on this machine");
+
+        TimeRange range = new TimeRange(0, 6);
+        List<BlackFrame> software = new FFmpegWrapper().detectBlackFrames(
+                mixedClip.toString(), range, 85, 28, 0, false);
+        List<BlackFrame> hardware = new FFmpegWrapper(60, "auto", true, true).detectBlackFrames(
+                mixedClip.toString(), range, 85, 28, 0, false);
+
+        assertEquals(software.size(), hardware.size(),
+                "hardware decode changed the number of black frames");
+        for (int i = 0; i < software.size(); i++) {
+            assertEquals(software.get(i).getTime(), hardware.get(i).getTime(), 0.15);
+        }
+        assertFalse(hardware.isEmpty(), "the clip has a 3s black run");
     }
 
     private static boolean hasEncoder(String name) throws Exception {

@@ -4,12 +4,14 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.jankinwu.flynarwhal.core.analyzer.AnalyzerFactory;
 import com.jankinwu.flynarwhal.core.analyzer.MediaFileAnalyzer;
+import com.jankinwu.flynarwhal.core.analyzer.SegmentHelper;
 import com.jankinwu.flynarwhal.core.data.*;
 import com.jankinwu.flynarwhal.core.dto.request.EpisodeDetailRequest;
 import com.jankinwu.flynarwhal.core.dto.response.EpisodeSegmentsResponse;
 import com.jankinwu.flynarwhal.core.ffmpeg.FFmpegWrapper;
 import com.jankinwu.flynarwhal.core.scanner.MediaFileScanner;
 import com.jankinwu.flynarwhal.web.entity.CommercialSegment;
+import com.jankinwu.flynarwhal.web.entity.GpuDecodeConfig;
 import com.jankinwu.flynarwhal.web.entity.EpisodeSegment;
 import com.jankinwu.flynarwhal.web.entity.TvSeasonInfo;
 import com.jankinwu.flynarwhal.web.entity.UserSmartSkipConfig;
@@ -49,7 +51,7 @@ public class AnalysisService {
     private final UserSmartSkipConfigMapper userSmartSkipConfigMapper;
     private final AnalyzerFactory analyzerFactory;
     private final MediaFileScanner mediaFileScanner;
-    private final FFmpegWrapper ffmpegWrapper;
+    private final GpuDecodeConfigService gpuConfigService;
     private final TransactionTemplate transactionTemplate;
     private final AnalysisEntityMapper analysisEntityMapper;
     private final BlockingDeque<AnalyzeJob> analyzeJobQueue = new LinkedBlockingDeque<>();
@@ -68,6 +70,7 @@ public class AnalysisService {
                            UserSmartSkipConfigMapper userSmartSkipConfigMapper,
                            AnalyzerFactory analyzerFactory,
                            MediaFileScanner mediaFileScanner,
+                           GpuDecodeConfigService gpuConfigService,
                            TransactionTemplate transactionTemplate,
                            AnalysisEntityMapper analysisEntityMapper) {
         this.tvSeasonInfoMapper = tvSeasonInfoMapper;
@@ -77,7 +80,7 @@ public class AnalysisService {
         this.userSmartSkipConfigMapper = userSmartSkipConfigMapper;
         this.analyzerFactory = analyzerFactory;
         this.mediaFileScanner = mediaFileScanner;
-        this.ffmpegWrapper = new FFmpegWrapper();
+        this.gpuConfigService = gpuConfigService;
         this.transactionTemplate = transactionTemplate;
         this.analysisEntityMapper = analysisEntityMapper;
     }
@@ -335,12 +338,24 @@ public class AnalysisService {
             }
         }
 
+        // One wrapper per pass: VP9/audio/chapter probes and the hardware-decode
+        // fallback state are shared by every mode. The GPU setting is
+        // server-wide: one switch governs every user's analysis and thumbnails.
+        GpuDecodeConfig gpu = gpuConfigService.getOrCreate();
+        FFmpegWrapper ffmpegWrapper = new FFmpegWrapper(
+                config.getScanTimeoutSeconds(),
+                GpuDecodeConfigService.hwAccelOrDefault(gpu),
+                GpuDecodeConfigService.hwAccelEnabledOrDefault(gpu),
+                GpuDecodeConfigService.hwAccelCpuFallbackOrDefault(gpu));
+        SegmentHelper segmentHelper = new SegmentHelper(ffmpegWrapper);
+
         for (AnalysisMode mode : AnalysisMode.values()) {
             if (!isModeEnabled(mode, config)) {
                 log.info("Skipping disabled analysis mode {}", mode);
                 continue;
             }
-            List<MediaFileAnalyzer> analyzers = analyzerFactory.createAnalyzers(mode, isAnime, isMovie, action, config);
+            List<MediaFileAnalyzer> analyzers = analyzerFactory.createAnalyzers(
+                    mode, isAnime, isMovie, action, config, ffmpegWrapper, segmentHelper);
             runAnalyzers(analyzers, analyzable, mode);
         }
     }
@@ -650,11 +665,14 @@ public class AnalysisService {
             return;
         }
         try {
-            ep.setDuration(ffmpegWrapper.getDuration(ep.getPath()));
+            ep.setDuration(durationProbe.getDuration(ep.getPath()));
         } catch (Exception e) {
             log.error("Failed to get duration for " + ep.getPath(), e);
         }
     }
+
+    /** Probe wrapper for metadata reads (duration); never decodes video. */
+    private final FFmpegWrapper durationProbe = new FFmpegWrapper();
 
     private void upsertSeries(String seasonGuid, String seasonFolderPath, String tvTitle, Integer seasonNumber, AnalysisStatus status) {
         TvSeasonInfo series = tvSeasonInfoMapper.selectById(seasonGuid);

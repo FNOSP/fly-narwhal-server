@@ -8,6 +8,7 @@ import FeatureSection from './components/FeatureSection.vue'
 import PlayerSection from './components/PlayerSection.vue'
 import DanmuSection from './components/DanmuSection.vue'
 import SkipSection from './components/SkipSection.vue'
+import ThumbnailSection from './components/ThumbnailSection.vue'
 import MoreFeaturesSection from './components/MoreFeaturesSection.vue'
 import SecuritySection from './components/SecuritySection.vue'
 import ServerSection from './components/ServerSection.vue'
@@ -19,17 +20,22 @@ import CtaSection from './components/CtaSection.vue'
 import TimelinePage from './components/TimelinePage.vue'
 import CreditsPage from './components/CreditsPage.vue'
 import GuidePage from './components/GuidePage.vue'
+import SupportPage from './components/SupportPage.vue'
+import AdminPage from './components/admin/AdminPage.vue'
 import SiteFooter from './components/SiteFooter.vue'
-import AuthCodeModal from './components/AuthCodeModal.vue'
 import { useRelease } from './composables/useRelease'
-import { useAuthCode } from './composables/useAuthCode'
 
 const { loading, tag, releaseUrl, platformGroups, versionLabel, publishedLabel, osRules } = useRelease()
-const auth = useAuthCode()
+
+// The old one-shot bootstrap code is gone; "获取授权码" now opens the admin
+// page (same SPA) where per-client codes are created.
+function openAdmin() {
+    window.location.hash = '#/admin'
+}
 
 // Standalone pages live behind `#/timeline` (full changelog), `#/credits`
-// (open-source acknowledgements) and `#/guide` (usage guide); everything else
-// renders the landing page.
+// (open-source acknowledgements), `#/guide` (usage guide) and `#/support`
+// (support the author); everything else renders the landing page.
 // A tiny hash router — no dependency — keeps section anchors like `#features`
 // working as before.
 function routeFromHash() {
@@ -37,6 +43,8 @@ function routeFromHash() {
     if (hash.startsWith('#/timeline')) return 'timeline'
     if (hash.startsWith('#/credits')) return 'credits'
     if (hash.startsWith('#/guide')) return 'guide'
+    if (hash.startsWith('#/support')) return 'support'
+    if (hash.startsWith('#/admin')) return 'admin'
     return 'home'
 }
 
@@ -102,18 +110,21 @@ function scrollToDownload() {
     <TimelinePage v-if="route === 'timeline'" />
     <CreditsPage v-else-if="route === 'credits'" />
     <GuidePage v-else-if="route === 'guide'" />
+    <SupportPage v-else-if="route === 'support'" />
+    <AdminPage v-else-if="route === 'admin'" />
 
     <template v-else>
-        <SiteNav :solid="navSolid" :progress="docProgress" @download="scrollToDownload" @auth="auth.request" />
+        <SiteNav :solid="navSolid" :progress="docProgress" @download="scrollToDownload" @auth="openAdmin" />
 
         <main>
-            <HeroSection :version-label="versionLabel" @download="scrollToDownload" @auth="auth.request" />
+            <HeroSection :version-label="versionLabel" @download="scrollToDownload" @auth="openAdmin" />
             <RenewSection />
             <ScreenshotSection />
             <FeatureSection />
             <PlayerSection />
             <DanmuSection />
             <SkipSection />
+            <ThumbnailSection />
             <MoreFeaturesSection />
             <SecuritySection />
             <ServerSection />
@@ -128,19 +139,10 @@ function scrollToDownload() {
             />
             <ChangelogSection />
             <FaqSection />
-            <CtaSection @download="scrollToDownload" @auth="auth.request" />
+            <CtaSection @download="scrollToDownload" @auth="openAdmin" />
         </main>
 
         <SiteFooter />
 
-        <AuthCodeModal
-            :open="auth.open.value"
-            :title="auth.title.value"
-            :desc="auth.desc.value"
-            :code="auth.code.value"
-            :copied="auth.copied.value"
-            @close="auth.close"
-            @copy="auth.copy"
-        />
     </template>
 </template>

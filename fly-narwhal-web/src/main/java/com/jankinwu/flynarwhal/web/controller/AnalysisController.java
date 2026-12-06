@@ -7,6 +7,7 @@ import com.jankinwu.flynarwhal.core.dto.request.UpdateSeasonStatusRequest;
 import com.jankinwu.flynarwhal.core.dto.response.EpisodeSegmentsResponse;
 import com.jankinwu.flynarwhal.core.dto.response.Result;
 import com.jankinwu.flynarwhal.web.service.AnalysisService;
+import com.jankinwu.flynarwhal.web.service.GpuDecodeConfigService;
 import com.jankinwu.flynarwhal.web.service.SmartSkipConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ public class AnalysisController {
 
     private final AnalysisService analysisService;
     private final SmartSkipConfigService smartSkipConfigService;
+    private final GpuDecodeConfigService gpuDecodeConfigService;
 
 
     @PostMapping("/analyze")
@@ -48,6 +50,66 @@ public class AnalysisController {
             return Result.success();
         } catch (Exception e) {
             log.error("Error updating season status", e);
+            return Result.error("Error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * GPUs the server can decode with, and the GPU a fresh install preselects.
+     * The settings dialog renders this list so the user can pick a specific GPU.
+     */
+    @GetMapping("/hardware-acceleration")
+    public Result<java.util.Map<String, Object>> getHardwareAcceleration() {
+        try {
+            com.jankinwu.flynarwhal.core.ffmpeg.HardwareAccelerationDetector.Result detection =
+                    com.jankinwu.flynarwhal.core.ffmpeg.HardwareAccelerationDetector.detect();
+            java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("resolvedGpu", detection.resolvedGpu());
+            data.put("devices", detection.devices().stream()
+                    .map(d -> java.util.Map.<String, Object>of(
+                            "id", d.id(),
+                            "name", d.name(),
+                            "vendor", d.vendor(),
+                            "discrete", d.discrete(),
+                            "available", d.available(),
+                            "methods", d.methods(),
+                            "preferredMethod", d.preferredMethod(),
+                            "reason", d.reason() == null ? "" : d.reason()))
+                    .toList());
+            return Result.success(data);
+        } catch (Exception e) {
+            log.error("Error detecting hardware acceleration", e);
+            return Result.error("Error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Server-wide GPU decode setting shared by every ffmpeg use (analysis and
+     * thumbnail generation). Carries the resolved GPU (the concrete default when
+     * detection finds none) so the client can describe the active setting
+     * without a second request.
+     */
+    @GetMapping("/gpu-config")
+    public Result<GpuDecodeConfigResponse> getGpuConfig() {
+        try {
+            return Result.success(GpuDecodeConfigResponse.from(gpuDecodeConfigService.getOrCreate()));
+        } catch (Exception e) {
+            log.error("Error reading GPU decode config", e);
+            return Result.error("Error: " + e.getMessage());
+        }
+    }
+
+    /** Persist the GPU decode setting; an unknown device id is rejected. */
+    @PostMapping("/gpu-config")
+    public Result<GpuDecodeConfigResponse> saveGpuConfig(@RequestBody GpuDecodeConfigRequest request) {
+        try {
+            com.jankinwu.flynarwhal.web.entity.GpuDecodeConfig row = gpuDecodeConfigService.save(
+                    request.getHwAccel(), request.getHwAccelEnabled(), request.getHwAccelCpuFallback());
+            return Result.success(GpuDecodeConfigResponse.from(row));
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage());
+        } catch (Exception e) {
+            log.error("Error saving GPU decode config", e);
             return Result.error("Error: " + e.getMessage());
         }
     }
@@ -104,6 +166,38 @@ public class AnalysisController {
         } catch (Exception e) {
             log.error("Error saving smart skip config", e);
             return Result.error("Error: " + e.getMessage());
+        }
+    }
+
+    @lombok.Data
+    public static class GpuDecodeConfigRequest {
+        @com.fasterxml.jackson.annotation.JsonProperty("hw_accel")
+        @com.fasterxml.jackson.annotation.JsonAlias({"hwAccel", "gpu"})
+        private String hwAccel;
+        @com.fasterxml.jackson.annotation.JsonProperty("hw_accel_enabled")
+        @com.fasterxml.jackson.annotation.JsonAlias("hwAccelEnabled")
+        private Boolean hwAccelEnabled;
+        @com.fasterxml.jackson.annotation.JsonProperty("hw_accel_cpu_fallback")
+        @com.fasterxml.jackson.annotation.JsonAlias("hwAccelCpuFallback")
+        private Boolean hwAccelCpuFallback;
+    }
+
+    /** The stored setting plus the GPU the stored selection resolves to. */
+    @lombok.Data
+    public static class GpuDecodeConfigResponse {
+        private String hwAccel;
+        private boolean hwAccelEnabled;
+        private boolean hwAccelCpuFallback;
+        private String resolvedGpu;
+
+        static GpuDecodeConfigResponse from(com.jankinwu.flynarwhal.web.entity.GpuDecodeConfig row) {
+            GpuDecodeConfigResponse response = new GpuDecodeConfigResponse();
+            response.setHwAccel(GpuDecodeConfigService.hwAccelOrDefault(row));
+            response.setHwAccelEnabled(GpuDecodeConfigService.hwAccelEnabledOrDefault(row));
+            response.setHwAccelCpuFallback(GpuDecodeConfigService.hwAccelCpuFallbackOrDefault(row));
+            response.setResolvedGpu(com.jankinwu.flynarwhal.core.ffmpeg.HardwareAccelerationDetector
+                    .detect().resolvedGpu());
+            return response;
         }
     }
 

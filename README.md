@@ -143,6 +143,104 @@ docker compose -f docker-compose.nvidia.yml build
 docker compose -f docker-compose.nvidia.yml up -d
 ```
 
+## 使用 SDK 调用服务端
+
+官方提供两套 SDK，可直接作为 git 依赖引用：
+
+- [fly-narwhal-sdk-flutter](https://github.com/Jankin-Wu/fly-narwhal-sdk-flutter) — Flutter / Dart 客户端。
+- [fly-narwhal-sdk-nodejs](https://github.com/Jankin-Wu/fly-narwhal-sdk-nodejs) — Node.js / TypeScript 客户端。
+
+两套 SDK 只包含**飞鲸服务端自身**的 `/api/**` 接口（版本、授权码、智能分析、弹幕、缩略图等），
+不包含飞牛影视（fnOS）媒体接口，也不包含其 Authx / Signx 签名。需要媒体库、条目、播放等
+飞牛影视接口时，请直接调用 NAS 上的飞牛媒体 API。
+
+### 地址与授权码
+
+初始化时需要提供两个运行时参数：
+
+- `serverBaseUrl`：飞鲸服务端地址，按实际部署填写，例如 `http://<host>:5365`。
+- `authCode`：运行时提供的 FNK2 授权码。
+
+### Flutter
+
+在 `pubspec.yaml` 中引用：
+
+```yaml
+dependencies:
+  flynarwhal_sdk:
+    git:
+      url: https://github.com/Jankin-Wu/fly-narwhal-sdk-flutter.git
+      ref: master
+```
+
+最小调用：
+
+```dart
+import 'package:flynarwhal_sdk/flynarwhal_sdk.dart';
+
+final client = await FlyNarwhalClient.create(
+  SdkConfig(
+    serverBaseUrl: 'http://<host>:5365',
+    authCode: 'FNK2_...',
+  ),
+);
+
+print(await client.server.getVersion());
+client.close();
+```
+
+### Node.js
+
+在 `package.json` 中引用（要求 Node.js 18 及以上）：
+
+```json
+{
+  "dependencies": {
+    "@flynarwhal/sdk": "git+https://github.com/Jankin-Wu/fly-narwhal-sdk-nodejs.git"
+  }
+}
+```
+
+最小调用：
+
+```js
+const { FlyNarwhalClient } = require('@flynarwhal/sdk');
+
+async function main() {
+  const client = await FlyNarwhalClient.create({
+    serverBaseUrl: 'http://<host>:5365',
+    authCode: 'FNK2_...',
+  });
+
+  console.log(await client.server.getVersion());
+  client.close();
+}
+
+main();
+```
+
+### 常用能力
+
+| 能力 | Flutter / Node.js |
+|---|---|
+| 版本 | `client.server.getVersion()` |
+| 激活 / 授权信息 | `client.server.activate(...)`、`client.server.me()` |
+| 智能分析 | `client.analysis.status(...)`、`client.analysis.segments(...)` |
+| 智能跳过配置 | `client.analysis.getSmartSkipConfig(...)`、`client.analysis.saveSmartSkipConfig(...)` |
+| 硬件加速 | `client.analysis.hardwareAcceleration()` |
+| 弹幕 | `client.danmu.getDanmaku(...)` |
+| 缩略图 | `client.server.request('/api/analysis/thumbnails/status', ...)`、`client.server.requestBytes('/api/analysis/thumbnails/sprite', ...)` |
+| 通用 `/api` 请求 | `client.server.request(...)`、`client.server.requestBytes(...)` |
+
+### 编译模式
+
+两套 SDK 默认都是 **release** 编译，dev 需要显式指定：
+
+- Flutter：默认 release；dev 使用 `flutter run -d macos --dart-define=FLY_SDK_MODE=dev`。
+- Node.js：`npm install` 默认按 release 构建；dev 使用 `FLY_SDK_MODE=dev npm install` 或 `npm run build:dev`。
+
+release 需要白盒程序，dev 不需要。release 目前支持 macOS / Windows / Linux 桌面端；其他平台请使用 dev 模式。
+
 ## 🙏 特别感谢
 本项目参考或使用了以下开源项目：
 - [intro-skipper](https://github.com/intro-skipper/intro-skipper) - 自动检测并跳过片头/片尾字幕的 Jellyfin 插件。

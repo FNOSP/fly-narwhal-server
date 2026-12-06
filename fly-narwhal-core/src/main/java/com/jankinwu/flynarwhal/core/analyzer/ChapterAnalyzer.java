@@ -68,7 +68,7 @@ public class ChapterAnalyzer {
             Pattern pattern = null;
             if (patternStr != null && !patternStr.isBlank()) {
                 try {
-                    pattern = Pattern.compile(patternStr, Pattern.CASE_INSENSITIVE);
+                    pattern = Pattern.compile(patternStr, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
                 } catch (PatternSyntaxException e) {
                     log.warn("Invalid chapter pattern for mode {}: {}", mode, patternStr);
                     return matches;
@@ -123,9 +123,10 @@ public class ChapterAnalyzer {
                         segment = new Segment(segment.getStart(), clampedEnd, true);
                     }
                 }
-                // Chapter-derived segments skip chapter snapping (upstream passes
-                // adjustIntroBasedOnChapters: false) but still get silence/offset/keyframe adjustment.
-                Segment adjusted = segmentHelper.adjustSegment(segment, mode, episode, config, false);
+                // Chapter-derived segments are chapter-sourced: they keep the configured
+                // offsets and the episode start/end snaps, but no chapter, silence or
+                // keyframe snap (upstream #1118), so an authored mark cannot drift.
+                Segment adjusted = segmentHelper.adjustSegment(segment, mode, episode, config, true);
                 if (adjusted != null && adjusted.isValid()) {
                     matches.add(adjusted);
                 }
@@ -242,8 +243,8 @@ public class ChapterAnalyzer {
                 return null;
             }
             // Upstream routes recap fallback segments through the same mode-specific
-            // boundary adjustment as chapter matches (chapters disabled).
-            Segment adjusted = segmentHelper.adjustSegment(recap, AnalysisMode.RECAP, episode, config, false);
+            // boundary adjustment as any non-chapter-sourced range.
+            Segment adjusted = segmentHelper.adjustSegment(recap, AnalysisMode.RECAP, episode, config);
             return adjusted != null && adjusted.isValid() ? adjusted : null;
         } catch (Exception e) {
             log.error("Error detecting recap using black frames for {}", episode.getPath(), e);

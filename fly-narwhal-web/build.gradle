@@ -10,11 +10,21 @@ plugins {
     id 'org.graalvm.buildtools.native'
 }
 
+// Security overrides on top of the Spring Boot 3.5.16 BOM, which still manages
+// versions older than the latest CVE fixes for these three components.
+ext['tomcat.version'] = '10.1.62'
+ext['jackson-bom.version'] = '2.21.9'
+ext['log4j2.version'] = '2.25.6'
+
 dependencies {
     implementation project(':fly-narwhal-core')
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-aop'
     implementation 'com.baomidou:mybatis-plus-spring-boot3-starter:3.5.9'
+    // Quartz-dialect cron parsing/validation/next-execution for the scheduled thumbnail
+    // scan. Parser + ExecutionTime only (pure computation, no reflection, no i18n
+    // CronDescriptor) so the native image needs no extra configuration.
+    implementation 'com.cronutils:cron-utils:9.2.1'
     implementation 'org.mapstruct:mapstruct:1.5.5.Final'
     runtimeOnly 'com.h2database:h2'
     compileOnly 'org.projectlombok:lombok'
@@ -52,6 +62,14 @@ graalvmNative {
         main {
             imageName = "fly-narwhal-server-${project.version}"
             buildArgs = [
+                // GraalVM marks x86-64 CPUs with AVX/AVX2/BMI/FMA as its "minimum supported
+                // level" and emits x86-64-v3 machine code by default, regardless of the build
+                // host. Celeron/Pentium NAS chips (Intel masks AVX on those dies) and the
+                // Atom J/N series then refuse to start with "The current machine does not
+                // support all of the following CPU features that are required by the image".
+                // compatibility builds for the plain x86-64 baseline instead; only GraalVM's
+                // own runtime and C intrinsics lose SIMD here, Java code is unaffected.
+                '-march=compatibility',
                 // MyBatis LogFactory resolves its logger impl reflectively in a static
                 // initializer. Under native AOT that init runs at build time, the Slf4jImpl
                 // constructor's own reflective method lookup fails (LocationAwareLogger#log
@@ -196,7 +214,7 @@ tasks.register('patchAotSources') {
 tasks.named('compileAotJava') { dependsOn patchAotSources }
 
 // Keep the plain jar enabled: GraalVM's nativeCompile runs against the AOT-processed
-// classes, and buildUpdaterBinaries/native packaging both expect it to exist.
+// classes, and native packaging expects it to exist.
 jar {
     enabled = true
 }
@@ -219,6 +237,7 @@ tasks.register('generateVersionConfig') {
         def baseVersion = project.ext.baseVersion?.toString() ?: project.version.toString()
         def version = project.version.toString()
         def buildAuthxVerifier = "1".equals(System.getenv("FLY_NARWHAL_BUILD_AUTHX_VERIFIER"))
+        def buildWbVerifier = "1".equals(System.getenv("FLY_NARWHAL_BUILD_WB_VERIFIER"))
         def isFnAppEnv = System.getenv("IS_FN_APP")
         def gitBranch = ""
         try {
@@ -241,6 +260,7 @@ tasks.register('generateVersionConfig') {
             "    public static final String BASE_VERSION = \"" + baseVersion + "\";\n" +
             "    public static final String BUILD_TIME = \"" + buildTime + "\";\n" +
             "    public static final boolean BUILD_AUTHX_VERIFIER = " + buildAuthxVerifier + ";\n" +
+            "    public static final boolean BUILD_WB_VERIFIER = " + buildWbVerifier + ";\n" +
             "    public static final boolean IS_FN_APP = " + isFnApp + ";\n" +
             "\n" +
             "    @Bean\n" +
@@ -295,43 +315,10 @@ def authxVerifierResDir = layout.buildDirectory.dir("generated-resources/authx-v
 def execOps = project.services.get(ExecOperations)
 def fsOps = project.services.get(FileSystemOperations)
 
-def updaterSrcDir = rootProject.file("fly-narwhal-updater")
-def updaterResDir = layout.buildDirectory.dir("generated-resources/updater")
-
 def md5Hex = { String input ->
     def md = MessageDigest.getInstance("MD5")
     def digest = md.digest(input.getBytes("UTF-8"))
     return digest.collect { String.format("%02x", it) }.join("")
-}
-
-tasks.register('buildUpdaterBinaries') {
-    onlyIf { updaterSrcDir != null && updaterSrcDir.exists() }
-    outputs.dir(updaterResDir)
-    doLast {
-        def outDir = new File(updaterResDir.get().asFile, "updater")
-        outDir.mkdirs()
-
-        execOps.exec {
-            workingDir(updaterSrcDir)
-            def currentPath = System.getenv("PATH")
-            def basePath = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
-            environment("PATH", (currentPath == null || currentPath.trim().isEmpty()) ? basePath : (currentPath + ":" + basePath))
-            environment("OUTPUT_DIR", outDir.absolutePath)
-            commandLine("/bin/bash", "./build.sh")
-        }
-
-        def expected = [
-            "updater-linux-amd64",
-            "updater-linux-aarch64"
-        ]
-        for (def name : expected) {
-            def bin = new File(outDir, name.toString())
-            if (!bin.exists()) {
-                throw new GradleException("Missing updater binary: " + bin.absolutePath)
-            }
-            bin.setExecutable(true)
-        }
-    }
 }
 
 tasks.register('prepareAuthxVerifier') {
@@ -466,12 +453,175 @@ tasks.register('verifyAuthxVerifierBinary') {
     }
 }
 
-tasks.named('processResources') {
-    dependsOn(tasks.named('buildUpdaterBinaries'))
-    from(updaterResDir) {
-        into("")
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+// V2 white-box build proof (Fnwb). Mirrors the authx verifier pipeline, but the secret
+// feeds a compile-time code generator: the shipped binary contains only randomized AES
+// white-box lookup tables, never the key itself. Fail-closed at runtime — a release
+// server without a working flynarwhal-wb rejects FNK2 requests with 4108.
+def externalWbEnabled = (project.findProperty("externalWb")?.toString()?.toBoolean() ?: false) || "1".equals(System.getenv("FLY_NARWHAL_BUILD_WB_VERIFIER"))
+def whiteboxDirEnv = System.getenv("FLY_NARWHAL_WHITEBOX_DIR")
+def whiteboxSrcDir = whiteboxDirEnv ? file(whiteboxDirEnv) : null
+def whiteboxWorkDir = layout.buildDirectory.dir("whitebox/work")
+def whiteboxResDir = layout.buildDirectory.dir("generated-resources/whitebox")
+def generatedWbSrcDir = layout.buildDirectory.dir("generated/sources/wb/java")
+
+tasks.register('prepareWhitebox') {
+    onlyIf { externalWbEnabled && whiteboxSrcDir != null && whiteboxSrcDir.exists() }
+    doLast {
+        def workDir = whiteboxWorkDir.get().asFile
+        if (workDir.exists()) {
+            workDir.deleteDir()
+        }
+        fsOps.copy {
+            from(whiteboxSrcDir)
+            into(workDir)
+        }
+
+        def secret = System.getenv("FLY_NARWHAL_API_SECRET_V2")
+        if (secret == null || secret.trim().isEmpty()) {
+            throw new GradleException("FLY_NARWHAL_API_SECRET_V2 is required when building white-box verifier binaries")
+        }
+
+        execOps.exec {
+            workingDir(workDir)
+            environment("FLY_NARWHAL_API_SECRET_V2", secret.trim())
+            commandLine("go", "run", "./cmd/genwb")
+        }
     }
+}
+
+// Same host-only selection as authxTargets: the release tarball ships one arch and
+// native-image only builds for the host. FLY_NARWHAL_WB_TARGETS overrides with a
+// comma-separated list of <os>_<arch> pairs.
+def wbTargets = {
+    def override = System.getenv("FLY_NARWHAL_WB_TARGETS")
+    if (override != null && !override.trim().isEmpty()) {
+        return override.split(",").collect { it.trim() }.findAll { !it.isEmpty() }.collect { spec ->
+            def parts = spec.split("_")
+            if (parts.length != 2) {
+                throw new GradleException("Invalid white-box verifier target '${spec}', expected <os>_<arch>")
+            }
+            [os: parts[0], arch: parts[1], ext: parts[0] == "windows" ? ".exe" : ""]
+        }
+    }
+    def os = hostGoOs()
+    def arch = hostGoArch()
+    return [[os: os, arch: arch, ext: os == "windows" ? ".exe" : ""]]
+}
+
+tasks.register('buildWbVerifierBinaries') {
+    onlyIf { externalWbEnabled && whiteboxSrcDir != null && whiteboxSrcDir.exists() }
+    dependsOn(tasks.named('prepareWhitebox'))
+    outputs.dir(whiteboxResDir)
+    doLast {
+        def workDir = whiteboxWorkDir.get().asFile
+        def outRoot = new File(whiteboxResDir.get().asFile, "native/wb")
+
+        for (def t : wbTargets()) {
+            def classifier = "${t.os}-${t.arch}".toString()
+            def outDir = new File(outRoot, classifier)
+            outDir.mkdirs()
+            def outFile = new File(outDir, "flynarwhal-wb${t.ext}".toString())
+
+            execOps.exec {
+                workingDir(workDir)
+                environment("CGO_ENABLED", "0")
+                environment("GOOS", t.os)
+                environment("GOARCH", t.arch)
+                commandLine("go", "build", "-tags", "wbgen", "-trimpath", "-ldflags", "-s -w", "-o", outFile.absolutePath, "./cmd/verifier")
+            }
+        }
+
+        // The generated tables embed the key-derived material; never leave them lying
+        // around in the work dir after the binaries are linked.
+        def tablesRoot = new File(workDir, "internal/tables")
+        if (tablesRoot.exists()) {
+            fileTree(tablesRoot) {
+                include("**/tables_gen.go")
+                include("**/aux_gen.go")
+            }.each { it.delete() }
+        }
+    }
+}
+
+// Bake the SHA-256 of each built verifier binary into a Java constant compiled into the
+// native image, so ExternalWbVerifier can reject a replaced/stub sibling at runtime.
+// Always runs (even when WB is disabled) to emit a default empty-pin class so the main
+// source set compiles; when disabled, buildWbVerifierBinaries is skipped and no pins exist.
+tasks.register('generateWbVerifierHashes') {
+    dependsOn(tasks.named('buildWbVerifierBinaries'))
+    outputs.dir(generatedWbSrcDir)
+    outputs.upToDateWhen { false }
+    doLast {
+        def dir = generatedWbSrcDir.get().asFile
+        def packagePath = new File(dir, "com/jankinwu/flynarwhal/web/security")
+        packagePath.mkdirs()
+
+        def cases = new StringBuilder()
+        def wbRoot = new File(whiteboxResDir.get().asFile, "native/wb")
+        if (wbRoot.exists()) {
+            wbRoot.listFiles()?.findAll { it.isDirectory() }?.sort { it.name }?.each { platformDir ->
+                def bin = platformDir.listFiles()?.find { it.name.startsWith("flynarwhal-wb") }
+                if (bin != null && bin.isFile()) {
+                    def md = MessageDigest.getInstance("SHA-256")
+                    def hex = md.digest(bin.bytes).collect { String.format("%02x", it) }.join("")
+                    cases.append("            case \"").append(platformDir.name).append("\": return \"").append(hex).append("\";\n")
+                }
+            }
+        }
+
+        def file = new File(packagePath, "WbVerifierIntegrity.java")
+        file.text =
+            "package com.jankinwu.flynarwhal.web.security;\n" +
+            "\n" +
+            "/** Build-time SHA-256 pins for the white-box verifier binaries (generated; do not edit). */\n" +
+            "public final class WbVerifierIntegrity {\n" +
+            "    private WbVerifierIntegrity() {}\n" +
+            "\n" +
+            "    public static String expectedSha256(String osArch) {\n" +
+            "        switch (osArch) {\n" +
+            cases.toString() +
+            "            default: return null;\n" +
+            "        }\n" +
+            "    }\n" +
+            "}\n"
+    }
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir(generatedWbSrcDir)
+        }
+    }
+}
+
+tasks.named('compileJava') {
+    dependsOn(tasks.named('generateWbVerifierHashes'))
+}
+
+tasks.register('verifyWbVerifierBinary') {
+    onlyIf { externalWbEnabled && whiteboxSrcDir != null && whiteboxSrcDir.exists() }
+    dependsOn(tasks.named('buildWbVerifierBinaries'))
+    doLast {
+        def osPart = hostGoOs()
+        def archPart = hostGoArch()
+        def ext = osPart == "windows" ? ".exe" : ""
+
+        def bin = new File(whiteboxResDir.get().asFile, "native/wb/${osPart}-${archPart}/flynarwhal-wb${ext}".toString())
+        if (!bin.exists()) {
+            throw new GradleException("Missing white-box verifier binary: " + bin.absolutePath)
+        }
+        bin.setExecutable(true)
+
+        // Groovy cannot recompute the CMAC without the key; the binary's own self-test
+        // signs and verifies a sample message with its compiled-in tables.
+        execOps.exec {
+            commandLine(bin.absolutePath, "--self-test")
+        }
+    }
+}
+
+tasks.named('processResources') {
     // Vue landing page, built by the root project's buildWebUi task and copied into
     // its generated-resources dir. Ends up under classpath:/static/ next to the
     // hand-written static sources so Spring Boot serves both.
@@ -492,10 +642,21 @@ tasks.named('processResources') {
             duplicatesStrategy = DuplicatesStrategy.EXCLUDE
         }
     }
+    if (externalWbEnabled && whiteboxSrcDir != null && whiteboxSrcDir.exists()) {
+        dependsOn(tasks.named('buildWbVerifierBinaries'))
+        // Deliberately NOT registered in META-INF/native-image/.../resource-config.json: the
+        // verifier ships as a standalone file next to the server binary and is located at
+        // runtime from that directory (ExternalWbVerifier.resolveExternalBinary). This
+        // copy only feeds jar mode; embedding it in the native image would bloat every build
+        // with unused cross-platform Go binaries.
+        from(whiteboxResDir) {
+            into("")
+            duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        }
+    }
 }
 
 tasks.named('bootJar') {
-    dependsOn(tasks.named('buildUpdaterBinaries'))
     // processAot emits its own META-INF/native-image hints alongside the hand-written ones in
     // src/main/resources. Both describe the same classes and the packaged jar only needs one copy;
     // the main-source entries are the superset, so keep whichever is seen first.
@@ -503,8 +664,6 @@ tasks.named('bootJar') {
 }
 
 tasks.matching { it.name == "bootRun" }.configureEach {
-    dependsOn(tasks.named('buildUpdaterBinaries'))
-
     // AOT exists here to feed native-image, but bootRun inherits the processed classes and their
     // application-context initializer, which flips Spring into AOT mode. The generated bean
     // registrations come from the reachable bean graph, which does not include package-private

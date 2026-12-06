@@ -29,17 +29,17 @@ public class CreditsBlackFrameAnalyzer {
     /** Per-episode interval cache to avoid re-scanning during ranking. */
     private final Map<String, List<TimeRange>> intervalCache = new ConcurrentHashMap<>();
 
-    public Segment detectCredits(QueuedEpisode episode) {
+    public Segment detectCredits(QueuedEpisode episode) throws java.io.IOException {
         try {
             // Upstream reports every keyframe (amount=0) so adaptive threshold
             // normalization and the density gate see the full darkness distribution.
-            List<BlackFrame> blackFrames = ffmpegWrapper.detectBlackFrames(
+            List<BlackFrame> blackFrames = CreditSceneBuilder.orderFrames(ffmpegWrapper.detectBlackFrames(
                     episode.getPath(),
                     new TimeRange(episode.getCreditsFingerprintStart(), episode.getDuration()),
                     0,
                     config.getBlackFrameThreshold(),
                     0,
-                    true);
+                    true));
 
             Segment segment = blackFrames.isEmpty() ? null : detectBlackFrameCredits(episode, blackFrames);
 
@@ -60,6 +60,11 @@ public class CreditsBlackFrameAnalyzer {
                     }
                 }
             }
+        } catch (java.io.IOException e) {
+            // A scan failure (e.g. a timed-out codec probe) must reach the batch so the
+            // episode is marked failed and retried, not cached as "no credits" (upstream
+            // #1110).
+            throw e;
         } catch (Exception e) {
             log.error("Error detecting credits with CreditsBlackFrameAnalyzer for {}", episode.getPath(), e);
         }

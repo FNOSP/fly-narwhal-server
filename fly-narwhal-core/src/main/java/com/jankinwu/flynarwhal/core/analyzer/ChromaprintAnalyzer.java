@@ -23,6 +23,15 @@ public class ChromaprintAnalyzer {
     /** Minimum duration (seconds) for a shared recap card/sting to count as a candidate (upstream RecapCardMinimumDuration). */
     private static final double RECAP_CARD_MINIMUM_DURATION = 3.0;
 
+    /** A start within this many seconds of the episode start is snapped to 0 (upstream StartSnapSeconds). */
+    private static final double START_SNAP_SECONDS = 5.0;
+
+    /** Two runs can bridge a gap only when both last this long (upstream BridgeMinimumRunDuration). */
+    private static final double BRIDGE_MINIMUM_RUN_DURATION = 8.0;
+
+    /** A bridge gap may be at most this share of the shorter run (upstream BridgeMaximumGapShare). */
+    private static final double BRIDGE_MAXIMUM_GAP_SHARE = 0.5;
+
     public int[] getFingerprint(QueuedEpisode episode, AnalysisMode mode) throws Exception {
         double start;
         double end;
@@ -55,36 +64,17 @@ public class ChromaprintAnalyzer {
             AnalysisMode mode,
             double lhsDuration, double rhsDuration) {
 
-        var ranges = searchInvertedIndex(lhsPoints, rhsPoints, minimumDurationFor(mode));
-        List<TimeRange> lhsRanges = ranges.lhs;
-        List<TimeRange> rhsRanges = ranges.rhs;
-        if (lhsRanges.isEmpty()) {
+        List<RangePair> pairs = searchInvertedIndex(lhsPoints, rhsPoints, mode, lhsDuration, rhsDuration);
+        if (pairs.isEmpty()) {
             return Map.of(lhsId, new Segment(0, 0, false), rhsId, new Segment(0, 0, false));
         }
 
-        // Sort by duration descending
-        Collections.sort(lhsRanges);
-        Collections.sort(rhsRanges);
+        RangePair selected = selectSharedRegion(pairs, mode, lhsDuration, rhsDuration);
+        TimeRange lhsIntro = new TimeRange(selected.lhs.getStart(), selected.lhs.getEnd());
+        TimeRange rhsIntro = new TimeRange(selected.rhs.getStart(), selected.rhs.getEnd());
 
-        // Recap selects the earliest shared card/sting; other modes use the longest region.
-        TimeRange lhsIntro;
-        TimeRange rhsIntro;
-        if (mode == AnalysisMode.RECAP) {
-            int earliestIndex = 0;
-            for (int i = 1; i < Math.min(lhsRanges.size(), rhsRanges.size()); i++) {
-                if (lhsRanges.get(i).getStart() < lhsRanges.get(earliestIndex).getStart()) {
-                    earliestIndex = i;
-                }
-            }
-            lhsIntro = lhsRanges.get(earliestIndex);
-            rhsIntro = rhsRanges.get(earliestIndex);
-        } else {
-            lhsIntro = lhsRanges.get(0);
-            rhsIntro = rhsRanges.get(0);
-        }
-
-        if (lhsIntro.getStart() <= 5) lhsIntro.setStart(0);
-        if (rhsIntro.getStart() <= 5) rhsIntro.setStart(0);
+        if (lhsIntro.getStart() <= START_SNAP_SECONDS) lhsIntro.setStart(0);
+        if (rhsIntro.getStart() <= START_SNAP_SECONDS) rhsIntro.setStart(0);
 
         Segment lhsSegment = new Segment(lhsIntro.getStart(), lhsIntro.getEnd(), true);
         Segment rhsSegment = new Segment(rhsIntro.getStart(), rhsIntro.getEnd(), true);
@@ -132,15 +122,122 @@ public class ChromaprintAnalyzer {
         }
     }
 
-    private static class RangePair {
-        List<TimeRange> lhs;
-        List<TimeRange> rhs;
-        RangePair(List<TimeRange> l, List<TimeRange> r) { lhs = l; rhs = r; }
+    /** The longest a region may grow to by bridging runs (upstream MaximumRegionDuration). */
+    private double maximumRegionDurationFor(AnalysisMode mode, double lhsDuration, double rhsDuration) {
+        switch (mode) {
+            case INTRODUCTION:
+                return config.getMaximumIntroDuration();
+            case RECAP:
+                return Double.MAX_VALUE;
+            case CREDITS:
+                // The window start is not part of this comparison; the caller still
+                // rejects a segment longer than the credits window minus one second.
+                return Math.min(lhsDuration, rhsDuration) - 1;
+            default:
+                return Math.max(lhsDuration, rhsDuration);
+        }
     }
 
-    private RangePair searchInvertedIndex(int[] lhsPoints, int[] rhsPoints, double minimumDuration) {
-        List<TimeRange> lhsRanges = new ArrayList<>();
-        List<TimeRange> rhsRanges = new ArrayList<>();
+    private static class RangePair {
+        final TimeRange lhs;
+        final TimeRange rhs;
+        RangePair(TimeRange lhs, TimeRange rhs) {
+            this.lhs = lhs;
+            this.rhs = rhs;
+        }
+    }
+
+    /**
+     * Picks the shared region to return. Recap wants the earliest card; other modes
+     * want the longest. Credits additionally grow the selection by neighbouring
+     * alignments, so a styled title sequence that matches at one offset and the roll
+     * after it at another becomes one segment (upstream #1150).
+     */
+    private RangePair selectSharedRegion(List<RangePair> pairs, AnalysisMode mode,
+                                         double lhsDuration, double rhsDuration) {
+        RangePair selected = pairs.get(0);
+        for (int i = 1; i < pairs.size(); i++) {
+            RangePair pair = pairs.get(i);
+            boolean better = mode == AnalysisMode.RECAP
+                    ? pair.lhs.getStart() < selected.lhs.getStart()
+                    : pair.lhs.getDuration() > selected.lhs.getDuration();
+            if (better) {
+                selected = pair;
+            }
+        }
+        return mode == AnalysisMode.CREDITS
+                ? joinCreditsAlignments(selected, pairs, lhsDuration, rhsDuration)
+                : selected;
+    }
+
+    /**
+     * Joins regions of other alignments that lie on the same side of the longest
+     * region in both episodes and within the credits merge gap of the region joined
+     * so far. A longer gap in either episode is a scene between them (upstream #1150).
+     */
+    private RangePair joinCreditsAlignments(RangePair selected, List<RangePair> pairs,
+                                            double lhsDuration, double rhsDuration) {
+        TimeRange lhs = new TimeRange(selected.lhs.getStart(), selected.lhs.getEnd());
+        TimeRange rhs = new TimeRange(selected.rhs.getStart(), selected.rhs.getEnd());
+        TimeRange seedLhs = selected.lhs;
+        TimeRange seedRhs = selected.rhs;
+        double maximumDuration = maximumRegionDurationFor(AnalysisMode.CREDITS, lhsDuration, rhsDuration);
+
+        List<RangePair> others = new ArrayList<>(pairs);
+        others.remove(selected);
+        others.sort(Comparator.comparingDouble((RangePair p) -> p.lhs.getDuration()).reversed()
+                .thenComparingDouble(p -> p.lhs.getStart()));
+
+        boolean joined = true;
+        while (joined) {
+            joined = false;
+            for (Iterator<RangePair> iterator = others.iterator(); iterator.hasNext(); ) {
+                RangePair other = iterator.next();
+                boolean before = other.lhs.getStart() < seedLhs.getStart()
+                        && other.rhs.getStart() < seedRhs.getStart()
+                        && withinMergeGap(other.lhs.getEnd(), lhs.getStart())
+                        && withinMergeGap(other.rhs.getEnd(), rhs.getStart());
+                boolean after = other.lhs.getEnd() > seedLhs.getEnd()
+                        && other.rhs.getEnd() > seedRhs.getEnd()
+                        && withinMergeGap(lhs.getEnd(), other.lhs.getStart())
+                        && withinMergeGap(rhs.getEnd(), other.rhs.getStart());
+                if (!before && !after) {
+                    continue;
+                }
+
+                TimeRange joinedLhs = new TimeRange(
+                        Math.min(lhs.getStart(), other.lhs.getStart()),
+                        Math.max(lhs.getEnd(), other.lhs.getEnd()));
+                TimeRange joinedRhs = new TimeRange(
+                        Math.min(rhs.getStart(), other.rhs.getStart()),
+                        Math.max(rhs.getEnd(), other.rhs.getEnd()));
+                if (Math.max(snappedDuration(joinedLhs), snappedDuration(joinedRhs)) <= maximumDuration) {
+                    lhs = joinedLhs;
+                    rhs = joinedRhs;
+                    iterator.remove();
+                    joined = true;
+                }
+            }
+        }
+        return new RangePair(lhs, rhs);
+    }
+
+    private static boolean withinMergeGap(double previousEnd, double nextStart) {
+        return nextStart - previousEnd <= CreditDetectionPolicy.MAXIMUM_SCENE_MERGE_GAP_SECONDS;
+    }
+
+    private static double snappedDuration(TimeRange range) {
+        return snappedDuration(range.getStart(), range.getEnd());
+    }
+
+    /** Length once the start snap is applied, matching where SelectSharedRegion starts it. */
+    private static double snappedDuration(double start, double end) {
+        return end - (start <= START_SNAP_SECONDS ? 0 : start);
+    }
+
+    private List<RangePair> searchInvertedIndex(int[] lhsPoints, int[] rhsPoints, AnalysisMode mode,
+                                                double lhsDuration, double rhsDuration) {
+        List<RangePair> pairs = new ArrayList<>();
 
         Map<Integer, Integer> lhsIndex = createInvertedIndex(lhsPoints);
         Map<Integer, Integer> rhsIndex = createInvertedIndex(rhsPoints);
@@ -158,15 +255,15 @@ public class ChromaprintAnalyzer {
             }
         }
 
+        double minimumDuration = minimumDurationFor(mode);
+        double maximumDuration = maximumRegionDurationFor(mode, lhsDuration, rhsDuration);
         for (Integer shift : indexShifts) {
-            TimeRange[] contiguous = findContiguous(lhsPoints, rhsPoints, shift, minimumDuration);
-            if (contiguous[0].getEnd() > 0 && contiguous[1].getEnd() > 0) {
-                lhsRanges.add(contiguous[0]);
-                rhsRanges.add(contiguous[1]);
+            RangePair pair = findContiguous(lhsPoints, rhsPoints, shift, mode, minimumDuration, maximumDuration);
+            if (pair != null) {
+                pairs.add(pair);
             }
         }
-
-        return new RangePair(lhsRanges, rhsRanges);
+        return pairs;
     }
 
     private Map<Integer, Integer> createInvertedIndex(int[] fingerprint) {
@@ -177,42 +274,88 @@ public class ChromaprintAnalyzer {
         return invIndex;
     }
 
-    private TimeRange[] findContiguous(int[] lhs, int[] rhs, int shiftAmount, double minimumDuration) {
-        int leftOffset = 0;
-        int rightOffset = 0;
-
-        if (shiftAmount < 0) {
-            leftOffset -= shiftAmount;
-        } else {
-            rightOffset += shiftAmount;
+    /**
+     * Finds the best run of similar audio for one alignment. Runs continue while the
+     * gap between similar samples is within MaximumTimeSkip; outside Recap, two runs
+     * that both last long enough and sit close enough are bridged, so a voice-over or
+     * a gag inside a fixed title sequence does not split the region (upstream #1129).
+     * Recap never bridges: its sting's end feeds the black-frame rebuild (#1130).
+     */
+    private RangePair findContiguous(int[] lhs, int[] rhs, int shiftAmount, AnalysisMode mode,
+                                     double minimumDuration, double maximumDuration) {
+        int leftOffset = shiftAmount < 0 ? -shiftAmount : 0;
+        int rightOffset = shiftAmount > 0 ? shiftAmount : 0;
+        // Compare the whole overlap of the shifted fingerprints (upstream #1161).
+        // Bounding by min(lengths) - |shift| dropped the last aligned samples when
+        // the side being offset into is the longer fingerprint.
+        int upperLimit = Math.min(lhs.length - leftOffset, rhs.length - rightOffset);
+        if (upperLimit <= 0) {
+            return null;
         }
 
-        List<Double> lhsTimes = new ArrayList<>();
-        List<Double> rhsTimes = new ArrayList<>();
-        int upperLimit = Math.min(lhs.length, rhs.length) - Math.abs(shiftAmount);
-
+        List<int[]> runs = new ArrayList<>();
         for (int i = 0; i < upperLimit; i++) {
             int lhsPosition = i + leftOffset;
-            int rhsPosition = i + rightOffset;
-            int diff = lhs[lhsPosition] ^ rhs[rhsPosition];
-
+            int diff = lhs[lhsPosition] ^ rhs[i + rightOffset];
             if (Integer.bitCount(diff) > config.getMaximumFingerprintPointDifferences()) {
                 continue;
             }
-
-            lhsTimes.add(lhsPosition * SmartSkipConfig.SAMPLE_DURATION);
-            rhsTimes.add(rhsPosition * SmartSkipConfig.SAMPLE_DURATION);
+            if (!runs.isEmpty()) {
+                int[] last = runs.get(runs.size() - 1);
+                if ((lhsPosition - last[1]) * SmartSkipConfig.SAMPLE_DURATION <= config.getMaximumTimeSkip()) {
+                    last[1] = lhsPosition;
+                    continue;
+                }
+            }
+            runs.add(new int[]{lhsPosition, lhsPosition});
+        }
+        if (runs.isEmpty()) {
+            return null;
         }
 
-        lhsTimes.add(Double.MAX_VALUE);
-        rhsTimes.add(Double.MAX_VALUE);
-
-        TimeRange lContiguous = TimeRangeHelpers.findContiguous(lhsTimes, config.getMaximumTimeSkip());
-        if (lContiguous == null || lContiguous.getDuration() < minimumDuration) {
-            return new TimeRange[] { new TimeRange(0, 0), new TimeRange(0, 0) };
+        int positionShift = rightOffset - leftOffset;
+        if (mode != AnalysisMode.RECAP) {
+            boolean joined = true;
+            while (joined) {
+                joined = false;
+                for (int i = 0; i + 1 < runs.size(); i++) {
+                    int[] left = runs.get(i);
+                    int[] right = runs.get(i + 1);
+                    int start = left[0];
+                    int end = right[1];
+                    if (bridges(left, right)
+                            && Math.max(snappedDuration(start * SmartSkipConfig.SAMPLE_DURATION, end * SmartSkipConfig.SAMPLE_DURATION),
+                            snappedDuration((start + positionShift) * SmartSkipConfig.SAMPLE_DURATION,
+                                    (end + positionShift) * SmartSkipConfig.SAMPLE_DURATION)) <= maximumDuration) {
+                        left[1] = end;
+                        runs.remove(i + 1);
+                        joined = true;
+                    }
+                }
+            }
         }
 
-        TimeRange rContiguous = TimeRangeHelpers.findContiguous(rhsTimes, config.getMaximumTimeSkip());
-        return new TimeRange[] { lContiguous, rContiguous };
+        int[] best = null;
+        for (int[] run : runs) {
+            if (best == null || run[1] - run[0] > best[1] - best[0]) {
+                best = run;
+            }
+        }
+        if (best == null
+                || (best[1] - best[0]) * SmartSkipConfig.SAMPLE_DURATION < minimumDuration) {
+            return null;
+        }
+
+        return new RangePair(
+                new TimeRange(best[0] * SmartSkipConfig.SAMPLE_DURATION,
+                        best[1] * SmartSkipConfig.SAMPLE_DURATION),
+                new TimeRange((best[0] + positionShift) * SmartSkipConfig.SAMPLE_DURATION,
+                        (best[1] + positionShift) * SmartSkipConfig.SAMPLE_DURATION));
+    }
+
+    private static boolean bridges(int[] left, int[] right) {
+        double shorter = Math.min(left[1] - left[0], right[1] - right[0]) * SmartSkipConfig.SAMPLE_DURATION;
+        return shorter >= BRIDGE_MINIMUM_RUN_DURATION
+                && (right[0] - left[1]) * SmartSkipConfig.SAMPLE_DURATION <= shorter * BRIDGE_MAXIMUM_GAP_SHARE;
     }
 }

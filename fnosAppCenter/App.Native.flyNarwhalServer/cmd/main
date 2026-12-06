@@ -15,6 +15,7 @@ APPDEST="${TRIM_APPDEST:-${APP_HOME}/target}"
 SERVER_DIR="${APPDEST}/server"
 BIN="${SERVER_DIR}/fly-narwhal-server"
 VERIFIER="${SERVER_DIR}/flynarwhal-authx"
+WB_VERIFIER="${SERVER_DIR}/flynarwhal-wb"
 PORT_CONF="${APPDEST}/ui/server_port.conf"
 
 PKGVAR="${TRIM_PKGVAR:-${APP_HOME}/var}"
@@ -81,6 +82,7 @@ start_process() {
         return 1
     fi
     [ -x "${VERIFIER}" ] || chmod +x "${VERIFIER}" 2>/dev/null
+    [ -x "${WB_VERIFIER}" ] || chmod +x "${WB_VERIFIER}" 2>/dev/null
 
     local port max_heap
     port=$(read_port)
@@ -91,6 +93,12 @@ start_process() {
 
     log_msg "Starting native server: port=${port} max_heap=${max_heap}"
 
+    # 统一网关管理入口：socket 放在 target 目录（网关按 gatewaySocket 文件名寻址）。
+    # 公开前缀按 appname 将点号替换为连字符，并与 ui/config 的 gatewayPrefix 保持一致；
+    # 使用其它路径时 app_center 会丢弃 gateway 字段（日志 "has socket prefix ... but it is not valid"）。
+    local gateway_sock="${APPDEST}/app.sock"
+    rm -f "${gateway_sock}"
+
     # 二进制从自身目录 dlopen lib*.so，并以进程 CWD 解析相对路径，所以必须 cd 到 server 目录
     (
         cd "${SERVER_DIR}" || exit 1
@@ -99,6 +107,9 @@ start_process() {
             -XX:MaxHeapFree=8388608 \
             -XX:StackSize=524288 \
             -Dfly-narwhal.external-authx.bin="${VERIFIER}" \
+            -Dfly-narwhal.external-wb.bin="${WB_VERIFIER}" \
+            -Dfly-narwhal.gateway.socket-path="${gateway_sock}" \
+            -Dfly-narwhal.gateway.path-prefix="/app/App-Native-flyNarwhalServer" \
             --server.port="${port}" \
             >> "${STDOUT_LOG}" 2>&1 < /dev/null &
         echo $! > "${PID_FILE}"
@@ -129,6 +140,7 @@ start_process() {
 
 stop_process() {
     log_msg "Stopping process ..."
+    rm -f "${APPDEST}/app.sock"
 
     if [ -r "${PID_FILE}" ]; then
         local pid count=0

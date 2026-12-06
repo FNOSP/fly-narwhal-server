@@ -52,11 +52,38 @@ logging:
 fly-narwhal:
   data-dir: ${FN_DATA_DIR:/var/apps/App.Native.flyNarwhalServer/shares/data}
   api-secret: ${FLY_NARWHAL_API_SECRET:16CCEB3D-AB42-077D-36A1-F355324E4237}
+  # Legacy Authx/Signx authorization for released clients. Compatibility-first
+  # default; the admin page can disable it once every client has migrated.
+  legacy-auth:
+    enabled: ${FLY_NARWHAL_LEGACY_AUTH_ENABLED:true}
+  # fnOS unified-gateway bridge. Empty socket path disables the bridge; the
+  # fnOS package's cmd/main passes the real path via system properties.
+  gateway:
+    socket-path: ${FLY_NARWHAL_GATEWAY_SOCKET:}
+    path-prefix: ${FLY_NARWHAL_GATEWAY_PREFIX:}
   client-version:
     # Minimum client version required for non-/api/config endpoints.
     # Clients below this version receive a 4001 code with an upgrade prompt;
     # clients sending no version header (legacy) are always allowed.
     min-version: ${FLY_NARWHAL_CLIENT_MIN_VERSION:2.4.0}
+  thumbnail:
+    # Trickplay sprite generation (per-movie, client-triggered). Sprites live
+    # under dir/<sha256(guid)>/g<generation>/1.jpg…; the actual layout of each
+    # task is persisted in THUMBNAIL_TASKS, so changing these only affects new
+    # generations.
+    dir: ${THUMBNAIL_DIR:/var/apps/App.Native.flyNarwhalServer/shares/data/thumbnails}
+    # One keyframe-only thumbnail per interval (Jellyfin trickplay default: 10s).
+    interval-seconds: ${THUMBNAIL_INTERVAL_SECONDS:10}
+    # Thumbnail width in px; height follows the source aspect (scale=W:-2).
+    thumb-width: ${THUMBNAIL_WIDTH:320}
+    tile-cols: ${THUMBNAIL_TILE_COLS:10}
+    tile-rows: ${THUMBNAIL_TILE_ROWS:10}
+    # ffmpeg mjpeg qscale (lower = better; 4 ≈ JPEG quality 90 at a fraction of the size).
+    jpeg-qscale: ${THUMBNAIL_JPEG_QSCALE:4}
+    # Run ffmpeg under nice -n 10 so generation never starves playback/analysis.
+    nice: ${THUMBNAIL_NICE:true}
+    # 0 = auto: max(1800, duration/2) seconds.
+    timeout-seconds: ${THUMBNAIL_TIMEOUT_SECONDS:0}
 
 # 弹幕缓存配置
 danmu:
@@ -103,6 +130,15 @@ danmu:
     # Require candidate titles to equal/prefix the query token and disable the
     # "any first row" fallback (searching 遮天 must not land on 古惑仔3之只手遮天).
     strict-title: ${DANMU_MATCH_STRICT_TITLE:false}
+    # Extra title-search channels, ","-separated and tried in order, but only
+    # when Douban/360/dandan found no play page at all: migu, tencent, iqiyi.
+    # Each answers with that platform's episode-1 page, which the platform
+    # fetcher then expands into the season.
+    title-search-sources: ${DANMU_MATCH_TITLE_SEARCH_SOURCES:migu}
+    # Regexes marking an episode-list entry as a preview/extra rather than a
+    # real episode, "|"-separated; matching entries are dropped before the
+    # client's episode number is resolved against them. Empty disables.
+    episode-title-filter: ${DANMU_MATCH_EPISODE_TITLE_FILTER:#{null}}
   source:
     # Last-resort third-party danmu server with the dandanplay-compatible
     # "?url=<play page>&ac=dm" contract (e.g. https://api.danmu.icu), queried

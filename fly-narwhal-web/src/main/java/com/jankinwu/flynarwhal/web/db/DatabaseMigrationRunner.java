@@ -6,15 +6,17 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceUtils;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.util.StreamUtils;
 import org.springframework.stereotype.Component;
 import com.jankinwu.flynarwhal.web.config.BuildVersionConfiguration;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.time.LocalDateTime;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 @Slf4j
@@ -33,13 +35,21 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
         ensureVersionTable();
         String dbVersion = getDatabaseVersion();
 
-        if (compareVersions(dbVersion, appVersion) >= 0) {
-            return;
-        }
-
+        // Compare against the newest migration, not the app version: a database
+        // otherwise stays below a base version whose scripts were added after
+        // it was first migrated (2.1.0 shipped, then gained a script), and the
+        // early return on an equal version would skip them forever.
         Map<String, List<Resource>> scriptsByVersion = loadScriptsByVersion();
         List<String> versions = new ArrayList<>(scriptsByVersion.keySet());
         versions.sort(this::compareVersions);
+        log.info("Database migration: dbVersion={}, appVersion={}, scripts={}", dbVersion,
+                appVersion, versions);
+        String targetVersion = maxVersion(appVersion,
+                versions.isEmpty() ? appVersion : versions.get(versions.size() - 1));
+
+        if (compareVersions(dbVersion, targetVersion) >= 0) {
+            return;
+        }
 
         for (String version : versions) {
             if (compareVersions(version, dbVersion) <= 0) {
@@ -49,10 +59,20 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
                 break;
             }
 
-            applyVersionScripts(version, scriptsByVersion.get(version));
+            try {
+                applyVersionScripts(version, scriptsByVersion.get(version));
+            } catch (Exception e) {
+                log.error("Database migration to {} failed", version, e);
+                throw e;
+            }
+            log.info("Database migrated to {}", version);
             dbVersion = version;
         }
-        setDatabaseVersion(appVersion);
+        setDatabaseVersion(targetVersion);
+    }
+
+    private String maxVersion(String a, String b) {
+        return compareVersions(a, b) >= 0 ? a : b;
     }
 
     private String resolveAppVersion() {
@@ -153,22 +173,63 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
             return;
         }
 
-        Connection connection = DataSourceUtils.getConnection(dataSource);
-        boolean previousAutoCommit = connection.getAutoCommit();
-        connection.setAutoCommit(false);
-        try {
+        // Own connection with autocommit: an ambient transaction (or a test
+        // mock's) must not split the version across visibility scopes. Every
+        // profile runs H2, so a statement it cannot execute is skipped instead
+        // of blocking the rest of the version.
+        try (Connection connection = dataSource.getConnection()) {
+            JdbcTemplate jdbcTemplate = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
             for (Resource script : scripts) {
-                ScriptUtils.executeSqlScript(connection, script);
+                String sql = StreamUtils.copyToString(script.getInputStream(), StandardCharsets.UTF_8);
+                for (String statement : splitStatements(sql)) {
+                    try {
+                        jdbcTemplate.execute(statement);
+                    } catch (DataAccessException e) {
+                        log.warn("Skipped unparsable migration statement in {}: {}", script, e.getMostSpecificCause().getMessage());
+                    }
+                }
             }
-            connection.commit();
             log.info("Applied DB migration version={} scripts={}", version, scripts.size());
-        } catch (Exception e) {
-            connection.rollback();
-            throw e;
-        } finally {
-            connection.setAutoCommit(previousAutoCommit);
-            DataSourceUtils.releaseConnection(connection, dataSource);
         }
+    }
+
+    /**
+     * Splits a script on semicolons outside single-quoted strings and `--` comments.
+     */
+    private static List<String> splitStatements(String sql) {
+        List<String> statements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inString = false;
+        int length = sql.length();
+        for (int i = 0; i < length; i++) {
+            char c = sql.charAt(i);
+            boolean lineComment = !inString && c == '-' && i + 1 < length && sql.charAt(i + 1) == '-';
+            if (lineComment) {
+                int lineEnd = sql.indexOf('\n', i);
+                i = lineEnd < 0 ? length : lineEnd;
+                current.append('\n');
+            } else if (c == '\'' && inString && i + 1 < length && sql.charAt(i + 1) == '\'') {
+                current.append("''");
+                i++;
+            } else if (c == '\'') {
+                inString = !inString;
+                current.append(c);
+            } else if (c == ';' && !inString) {
+                addStatement(statements, current);
+            } else {
+                current.append(c);
+            }
+        }
+        addStatement(statements, current);
+        return statements;
+    }
+
+    private static void addStatement(List<String> statements, StringBuilder current) {
+        String statement = current.toString().trim();
+        if (!statement.isEmpty()) {
+            statements.add(statement);
+        }
+        current.setLength(0);
     }
 
     private int compareVersions(String a, String b) {

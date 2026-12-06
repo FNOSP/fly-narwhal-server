@@ -27,7 +27,14 @@ import java.util.Locale;
 public final class FingerprintWindowHasher {
 
     /** Bump when the hash input format changes, so old rows invalidate once. */
-    private static final String VERSION = "v1";
+    private static final String VERSION = "v2";
+
+    /**
+     * The fingerprint now names the audio stream it reads (default disposition, then
+     * most channels, then lowest index; upstream #1109), so a row made under the old
+     * first-stream pick cannot be reused.
+     */
+    private static final String AUDIO_SELECTION = "audio=ranked-v1";
 
     private FingerprintWindowHasher() {
     }
@@ -40,9 +47,9 @@ public final class FingerprintWindowHasher {
      */
     public static String expectedHash(QueuedEpisode episode, AnalysisMode mode) {
         if (mode == AnalysisMode.CREDITS) {
-            return hash(VERSION, "CREDITS", episode.getCreditsFingerprintStart(), episode.getDuration());
+            return hash(VERSION, AUDIO_SELECTION, "CREDITS", episode.getCreditsFingerprintStart(), episode.getDuration());
         }
-        return hash(VERSION, "INTRO", 0.0, episode.getIntroFingerprintEnd());
+        return hash(VERSION, AUDIO_SELECTION, "INTRO", 0.0, episode.getIntroFingerprintEnd());
     }
 
     private static String hash(Object... parts) {
