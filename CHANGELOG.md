@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+## [2.1.1] - 2026-12-08
+
+### Fixed
+
+- **老设备兼容**：修复了部分不支持 x86-64-v3 指令集的设备无法启动服务端的问题。
+
 ## [2.1.0] - 2026-12-04
 
 ### Added
