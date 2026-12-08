@@ -65,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-latest
+          - runner: ubuntu-24.04
             arch: amd64
             platform: x86
           - runner: ubuntu-24.04-arm
@@ -175,6 +175,19 @@ jobs:
           tar -tzf "$FPK" | grep -Fx 'META-INF/developer.crt'
           tar -tzf "$FPK" | grep -Fx 'META-INF/checksums.json'
           tar -tzf "$FPK" | grep -Fx 'META-INF/signature.json'
+
+      - name: Verify packaged AMD64 ISA
+        if: matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          fpks=(dist/fpk/*.fpk)
+          test "${#fpks[@]}" -eq 1
+          tar -xOzf "${fpks[0]}" app.tgz | tar -xzOf - server/fly-narwhal-server > "$RUNNER_TEMP/packaged-server"
+          cmp "$RUNNER_TEMP/packaged-server" fly-narwhal-web/build/native/nativeCompile/fly-narwhal-server
+          sha256sum "$RUNNER_TEMP/packaged-server"
+          readelf -n "$RUNNER_TEMP/packaged-server" | tee "$RUNNER_TEMP/server-notes"
+          grep -Eq 'x86 ISA needed: x86-64-baseline[[:space:]]*$' "$RUNNER_TEMP/server-notes"
 
       - name: Upload architecture FPK
         uses: actions/upload-artifact@v4
