@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-latest
+          - runner: ubuntu-24.04
             arch: amd64
           - runner: ubuntu-24.04-arm
             arch: arm64
@@ -210,6 +210,19 @@ jobs:
             --key "$FNOS_SIGN_DIR/developer.key" \
             --cert "$FNOS_SIGN_DIR/developer.crt" \
             --out-dir dist/fpk
+
+      - name: Verify packaged AMD64 ISA
+        if: matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          fpks=(dist/fpk/*.fpk)
+          test "${#fpks[@]}" -eq 1
+          tar -xOzf "${fpks[0]}" app.tgz | tar -xzOf - server/fly-narwhal-server > "$RUNNER_TEMP/packaged-server"
+          cmp "$RUNNER_TEMP/packaged-server" fly-narwhal-web/build/native/nativeCompile/fly-narwhal-server
+          sha256sum "$RUNNER_TEMP/packaged-server"
+          readelf -n "$RUNNER_TEMP/packaged-server" | tee "$RUNNER_TEMP/server-notes"
+          grep -Eq 'x86 ISA needed: x86-64-baseline[[:space:]]*$' "$RUNNER_TEMP/server-notes"
 
       - name: Generate checksums
         run: |
