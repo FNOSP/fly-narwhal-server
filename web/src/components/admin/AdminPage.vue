@@ -160,25 +160,28 @@ async function submitCreate() {
 }
 
 async function copyOnce() {
-    if (onceCopied.value) return
-    // HTTP deployments on a LAN have no secure context, so navigator.clipboard
-    // is absent; fall back to the legacy selection copy path instead of
-    // silently failing.
+    if (!onceCopied.value) onceCopied.value = await copyText(onceCode.value)
+}
+
+const copiedServerUrl = ref('')
+
+async function copyServerUrl(url) {
+    copiedServerUrl.value = await copyText(url) ? url : ''
+}
+
+async function copyText(text) {
+    actionError.value = ''
     if (navigator.clipboard && window.isSecureContext) {
         try {
-            await navigator.clipboard.writeText(onceCode.value)
-            onceCopied.value = true
-            return
-        } catch (e) {
-            // fall through to the legacy path
+            await navigator.clipboard.writeText(text)
+            return true
+        } catch {
+            // LAN deployments may need the fallback even in a secure context.
         }
     }
-    if (legacyCopy(onceCode.value)) {
-        onceCopied.value = true
-    } else {
-        onceCopied.value = false
-        actionError.value = t.value.admin.copyFailed
-    }
+    if (legacyCopy(text)) return true
+    actionError.value = t.value.admin.copyFailed
+    return false
 }
 
 function legacyCopy(text) {
@@ -272,6 +275,19 @@ function confirmDisableLegacy() {
                         <input ref="legacyCheckbox" type="checkbox" :checked="overview.legacyAuthEnabled" @change="toggleLegacy" />
                         <span>{{ t.admin.legacyToggle }}</span>
                     </label>
+                </section>
+
+                <section v-if="overview?.clientServerUrls?.length" class="adpage__panel">
+                    <div class="adpage__panel-head">
+                        <h2>{{ t.admin.clientServerUrls }}</h2>
+                    </div>
+                    <div v-for="url in overview.clientServerUrls" :key="url" class="adpage__server-url">
+                        <input type="text" readonly :value="url" :aria-label="t.admin.clientServerUrls"
+                            @focus="$event.target.select()" />
+                        <button class="btn" type="button" @click="copyServerUrl(url)">
+                            {{ copiedServerUrl === url ? t.authCode.copied : t.authCode.copy }}
+                        </button>
+                    </div>
                 </section>
 
                 <div class="adpage__tabs">
@@ -613,6 +629,24 @@ function confirmDisableLegacy() {
     background: rgba(255, 59, 48, 0.1);
     color: #d70015;
     font-size: 13.5px;
+}
+
+.adpage__server-url {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-block: 8px;
+}
+
+.adpage__server-url input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    padding: 8px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 8px;
 }
 
 .adpage__overview {

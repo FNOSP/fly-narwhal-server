@@ -14,6 +14,7 @@ import com.jankinwu.flynarwhal.web.entity.ClientAuthCode;
 import com.jankinwu.flynarwhal.web.mapper.ClientAccessLogMapper;
 import com.jankinwu.flynarwhal.web.mapper.ClientAuthCodeMapper;
 import com.jankinwu.flynarwhal.web.security.ClientCodeAuthService;
+import com.jankinwu.flynarwhal.web.service.ClientServerUrlService;
 import com.jankinwu.flynarwhal.web.service.LegacyAuthSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +47,7 @@ public class AdminCodeController {
     private final ClientAccessLogMapper accessLogMapper;
     private final ClientCodeAuthService authService;
     private final LegacyAuthSettingsService legacySettings;
+    private final ClientServerUrlService clientServerUrls;
 
     @GetMapping("/session")
     public Result<Map<String, Object>> session(jakarta.servlet.http.HttpServletRequest request) {
@@ -143,6 +145,7 @@ public class AdminCodeController {
         info.put("legacyDistinctIps24h", stats.distinctIps24h());
         info.put("totalCodes", totalCodes == null ? 0 : totalCodes);
         info.put("activeCodes", activeCodes == null ? 0 : activeCodes);
+        info.put("clientServerUrls", clientServerUrls.listUrls());
         return Result.success(info);
     }
 

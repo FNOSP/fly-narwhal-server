@@ -749,6 +749,7 @@ export default {
         signedInAs: '当前管理员：',
         loading: '加载中…',
         activeCodes: '启用中 / 全部授权码',
+        clientServerUrls: '服务端地址',
         legacyRequests24h: '近 24 小时旧版授权方式访问',
         legacyToggle: '允许旧版授权方式（兼容未升级客户端）',
         legacyDisableWarning: '关闭后，所有仍在使用旧版授权方式的客户端将无法连接。确认关闭？',

@@ -749,6 +749,7 @@ export default {
         signedInAs: '目前管理員：',
         loading: '載入中…',
         activeCodes: '啟用中 / 全部授權碼',
+        clientServerUrls: '用戶端設定用的伺服器位址',
         legacyRequests24h: '近 24 小時舊版授權方式存取',
         legacyToggle: '允許舊版授權方式（相容未升級用戶端）',
         legacyDisableWarning: '關閉後，所有仍在使用舊版授權方式的用戶端將無法連線。確認關閉？',
