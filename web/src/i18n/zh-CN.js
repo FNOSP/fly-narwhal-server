@@ -34,11 +34,15 @@ export default {
     },
 
     hero: {
+        pauseReel: '暂停背景视频',
+        playReel: '播放背景视频',
+        preview: '观看片段',
+        headline: '今晚，放映什么？',
         iconAlt: '飞鲸影视应用图标',
-        brand: '飞鲸影视 2.0 · 焕新出发',
+        brand: '飞鲸影视 2.0',
         titleLine1: '把飞牛影视',
         titleLine2: '装进你的桌面',
-        lede: '面向飞牛影视服务的第三方桌面客户端。2.0 焕新出发：Flutter 原生重写，内置 mpv 播放内核，覆盖 Windows、macOS 与 Linux，支持智能跳过片头片尾与弹幕。',
+        lede: '第三方飞牛影视客户端。用 Windows、macOS 或 Linux 打开你的片库，从上次停下的地方继续看。',
         download: '下载客户端',
         getAuthCode: '授权码管理',
         guide: '使用说明',
@@ -46,10 +50,11 @@ export default {
     },
 
     renew: {
-        eyebrow: '2.0 · 焕新出发',
-        titleLine1: '不是小修小补，',
-        titleLine2: '是一次彻底的重做。',
-        lede: '从播放内核到视觉语言，飞鲸影视 2.0 把桌面观影体验从头再做了一遍。',
+        headline: '从片库到银幕',
+        eyebrow: '桌面版 2.0',
+        titleLine1: '从窗口到画面，',
+        titleLine2: '为桌面重新设计。',
+        lede: '用 Flutter 重写界面，把 mpv 装进播放器。选一款喜欢的主题，再挑一部今晚想看的电影。',
         pillars: [
             {
                 title: 'Flutter 原生重写',
@@ -71,39 +76,38 @@ export default {
     },
 
     screenshots: {
+        nextFrame: '下一格',
+        prevFrame: '上一格',
         eyebrow: '界面预览',
-        h2: '看起来，就是原生应用',
-        lede: '2.0 焕新出发：用 Flutter 重新构建桌面端，不再依赖 JVM 运行时，窗口交互与渲染都更贴近系统本身。',
-        switchAria: '预览图切换',
-        shots: [
-            {
-                alt: '飞鲸影视登录页，Liquid Glass 液态玻璃质感',
-                title: '登录',
-                desc: '支持飞牛 ID 与 NAS 登录，连接地址、端口与 HTTPS 安全访问都可直接配置。',
-            },
-            {
-                alt: '飞鲸影视媒体库首页',
-                title: '媒体库',
-                desc: '首页聚合继续观看与媒体库分类，电影、剧集、动漫按分类与标签浏览。',
-            },
-            {
-                alt: '飞鲸影视播放器，含中英双语字幕与播放控制条',
-                title: '播放器',
-                desc: '内置 mpv 播放内核，支持 GPU 硬解、PGS/SUP 字幕与 HDR 动态范围。',
-            },
-            {
-                alt: '飞鲸影视播放 8K 高码率片源',
-                title: '8K 与高码率',
-                desc: '原生解码高码率片源，配合显卡硬解在桌面端直接播放，无需服务端转码。',
-            },
-        ],
+        h2: '给片库，换个光景。',
+        lede: '同一座片库，14 种模样。点选色块切换主题，也可以暂停，慢慢看每一处细节。',
+        themes: {
+            rhone: { name: '罗讷星夜', line: '星光落进河里，电影刚好开场。' },
+            veryPeri: { name: '长春花蓝', line: '风掠过一层柔蓝。' },
+            waterLilies: { name: '睡莲·云朵', line: '云影游过睡莲。' },
+            almondBlossom: { name: '杏花', line: '花枝从窗口探进来。' },
+            impressionSunrise: { name: '日出·印象', line: '一轮橘红，照亮清晨的港口。' },
+            morandiRose: { name: '玫瑰灰雾', line: '玫瑰褪去几分红，留下薄雾。' },
+            morandiSage: { name: '鼠尾草绿', line: '灰调里，透出一点草木绿。' },
+            candyGradMint: { name: '薄荷青柠', line: '薄荷拌青柠，清凉到眼底。' },
+            candyGradCoral: { name: '香芋珊瑚', line: '芋紫和珊瑚粉，融在一起。' },
+            orientalRouge: { name: '胭脂水红', line: '一抹胭脂，晕开在素绢上。' },
+            orientalIndigo: { name: '黛蓝远山', line: '山色渐远，黛蓝渐淡。' },
+            jade: { name: '松林暗场', line: '松影深处，留一束光。' },
+            velvet: { name: '红幕绒影', line: '红幕拉开，好戏登场。' },
+            starryNight: { name: '星月夜', line: '今夜，在星空下散场。' },
+        },
+        pause: '暂停播放',
+        play: '播放主题短片',
+        home: '飞鲸影视首页',
     },
 
     features: {
+        headline: '片库里的每一面',
         eyebrow: '核心特性',
-        h2Line1: '为桌面观影',
-        h2Line2: '重新做一遍',
-        lede: '播放内核、字幕、跳过与弹幕都不是外壳功能，而是从头按桌面端的用法设计的。',
+        h2Line1: '打开一部电影，',
+        h2Line2: '从容看到片尾。',
+        lede: '从硬件解码到字幕、弹幕和片头跳过，常用的播放选项都在手边。',
         items: [
             {
                 title: 'Flutter 原生重写',
@@ -211,8 +215,8 @@ export default {
 
     skip: {
         eyebrow: '智能跳过',
-        h2Line1: '片头、前情提要、下集预告，',
-        h2Line2: '都可以跳过',
+        h2Line1: '跳过片头，',
+        h2Line2: '直接看正片。',
         lede: '跳过范围从片头片尾扩展到前情提要、下集预告与中插广告；换过的片源会自动重新分析。',
         caption: '播放器内的「智能跳过配置」：每一类都可单独开关，自动跳过后仍可撤销。',
         items: [
@@ -281,6 +285,9 @@ export default {
     },
 
     more: {
+        output: '画面与声音',
+        sources: '片源与频道',
+        handbook: '放映手册',
         eyebrow: '更多能力',
         h2Line1: '细节之处，',
         h2Line2: '处处都是为观影设计的',
@@ -298,6 +305,8 @@ export default {
     },
 
     security: {
+        storage: '加密保存',
+        password: '登录密码',
         eyebrow: '安全',
         titleLine1: '你的密码，',
         titleLine2: '不再明文落盘。',
@@ -316,7 +325,7 @@ export default {
 
     server: {
         eyebrow: '服务端',
-        h2: '从 470 MB 到 120 MB，功能一个不少',
+        h2: '内存占用降至约 120 MB',
         lede: '负责弹幕、片头片尾分析与授权的服务端经过了两轮深度瘦身：内存占用降到原来的约四分之一，启动只要约 0.2 秒，功能没有任何削减。',
         milestones: [
             { label: '优化前', value: '≈ 472 MB', note: '尚未瘦身时的基线' },
@@ -378,6 +387,7 @@ export default {
     },
 
     changelog: {
+        allVersions: '查看全部版本',
         eyebrow: '更新日志',
         h2Line1: '持续进化，',
         h2Line2: '每个版本都有据可查。',
@@ -415,7 +425,7 @@ export default {
 
     faq: {
         eyebrow: '常见问题',
-        h2: '还想多了解一点？',
+        h2: '常见问题解答',
         items: [
             {
                 q: '播放视频支持硬件解码吗？',
@@ -445,10 +455,11 @@ export default {
     },
 
     cta: {
-        kicker: '飞鲸影视 2.0 · 焕新出发',
-        titleLine1: '把飞牛影视，',
-        titleLine2: '装进你的每一块屏幕。',
-        lede: '开源、免费、持续进化。现在下载，今晚的剧就用它看。',
+        headline: '选一部，开场。',
+        kicker: '飞鲸影视',
+        titleLine1: '今晚，',
+        titleLine2: '看点什么？',
+        lede: '下载适合你电脑的版本，回到自己的片库。',
         download: '下载客户端',
         getAuthCode: '授权码管理',
         linksAria: '项目链接',

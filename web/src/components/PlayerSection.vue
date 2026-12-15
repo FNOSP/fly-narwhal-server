@@ -1,320 +1,47 @@
 <script setup>
-import { computed, ref } from 'vue'
-import { useScrollProgress } from '../composables/useParallax'
 import { useI18n } from '../composables/useI18n'
-import demoVideo from '../assets/video/8k-60fps-demo.mp4'
+import clip from '../assets/video/8k-60fps-demo.mp4'
+import eight from '../assets/img/screenshot-player-8k.jpg'
+import { useDemoVideo } from '../composables/useDemoVideo'
 
 const { t } = useI18n()
-
-const root = ref(null)
-// 0 while the section is below the fold, 1 once it has scrolled fully past.
-const { progress } = useScrollProgress(root, { start: 1, end: -1 })
-
-// Bell curve: the glow peaks when the stage is centred in the viewport.
-const glow = computed(() => {
-    const p = Math.min(1, Math.max(0, progress.value))
-    return Math.sin(p * Math.PI)
-})
-const stageScale = computed(() => 0.93 + glow.value * 0.07)
-const stageY = computed(() => `${(1 - progress.value) * 36}px`)
-const glowOpacity = computed(() => 0.25 + glow.value * 0.75)
-
-// Version badges are language-neutral; titles/descs come from the catalog.
-const compareGens = ['1.x', '2.0']
-const compareBad = [true, false]
+const { reel, onPlay, onPause } = useDemoVideo()
 </script>
-
 <template>
-    <section id="player" ref="root" class="player">
-        <div class="player__glow" :style="{ opacity: glowOpacity }" aria-hidden="true"></div>
-
-        <div class="shell">
-            <div class="player__head">
-                <p v-reveal class="eyebrow player__eyebrow">{{ t.player.eyebrow }}</p>
-                <h2 v-reveal:mask class="h2 player__title">
-                    <span class="line-mask"><span style="--line-delay: 0ms">{{ t.player.titleLine1 }}</span></span>
-                    <span class="line-mask"><span style="--line-delay: 110ms">{{ t.player.titleLine2 }}</span></span>
-                </h2>
-                <p v-reveal="160" class="lede player__lede">
-                    {{ t.player.lede }}
-                </p>
-            </div>
-
-            <div
-                class="player__stage"
-                :style="{ transform: `scale(${stageScale}) translate3d(0, ${stageY}, 0)` }"
-            >
-                <div class="player__frame">
-                    <div class="player__chrome">
-                        <span class="player__dot"></span>
-                        <span class="player__dot"></span>
-                        <span class="player__dot"></span>
-                        <span class="player__tag">{{ t.player.tag }}</span>
-                    </div>
-                    <video
-                        class="player__video"
-                        :src="demoVideo"
-                        autoplay
-                        loop
-                        muted
-                        playsinline
-                        preload="metadata"
-                        :aria-label="t.player.videoAria"
-                    ></video>
-                    <div class="player__scanline" aria-hidden="true"></div>
-                </div>
-                <p v-reveal="200" class="player__note">
-                    {{ t.player.note }}
-                </p>
-            </div>
-
-            <ul class="player__chips" :aria-label="t.player.chipsAria">
-                <li v-for="(c, i) in t.player.chips" :key="c" v-reveal="i * 60" class="chip">{{ c }}</li>
-            </ul>
-
-            <div class="player__compare">
-                <article
-                    v-for="(c, i) in t.player.compare"
-                    :key="compareGens[i]"
-                    v-reveal="i * 120"
-                    class="gen"
-                    :class="{ 'gen--good': !compareBad[i] }"
-                >
-                    <span class="gen__badge">{{ compareGens[i] }}</span>
-                    <h3 class="gen__title">{{ c.title }}</h3>
-                    <p class="gen__desc">{{ c.desc }}</p>
-                </article>
-            </div>
+    <section id="player" class="projector" v-reveal>
+        <div class="intro">
+            <small>04　/　{{ t.player.eyebrow }}</small>
+            <h2>
+                {{ t.player.titleLine1 }}
+                <br />
+                {{ t.player.titleLine2 }}
+            </h2>
+            <p>{{ t.player.lede }}</p>
+        </div>
+        <video
+            :src="clip"
+            :poster="eight"
+            ref="reel"
+            preload="none"
+            muted
+            loop
+            playsinline
+            controls
+            @play="onPlay"
+            @pause="onPause"
+            :aria-label="t.player.videoAria"
+        />
+        <div class="specs">
+            <b>{{ t.player.tag }}</b>
+            <b v-for="chip in t.player.chips" :key="chip">{{ chip }}</b>
+        </div>
+        <p class="fine">{{ t.player.note }}</p>
+        <div class="compare">
+            <article v-for="(g, i) in t.player.compare" :key="i">
+                <small>{{ i ? '2.0' : '1.x' }}</small>
+                <h3>{{ g.title }}</h3>
+                <p>{{ g.desc }}</p>
+            </article>
         </div>
     </section>
 </template>
-
-<style scoped>
-.player {
-    --ink: #F5F5F7;
-    --ink-muted: #A1A1A6;
-    position: relative;
-    padding: clamp(88px, 12vw, 160px) 0;
-    background: linear-gradient(180deg, #0B0B12 0%, #050508 45%, #0A0A14 100%);
-    color: var(--ink);
-    overflow: hidden;
-}
-
-.player__glow {
-    position: absolute;
-    top: 18%;
-    left: 50%;
-    width: min(1200px, 140vw);
-    aspect-ratio: 1.8 / 1;
-    translate: -50% 0;
-    background: radial-gradient(
-        circle at 50% 45%,
-        rgba(0, 122, 255, 0.34) 0%,
-        rgba(94, 92, 230, 0.16) 40%,
-        transparent 70%
-    );
-    filter: blur(30px);
-    pointer-events: none;
-    will-change: opacity;
-}
-
-.player__head {
-    position: relative;
-    text-align: center;
-    margin-bottom: clamp(44px, 6vw, 72px);
-}
-
-.player__eyebrow {
-    color: #6CB2FF;
-}
-
-.player__title {
-    font-size: clamp(32px, 5vw, 58px);
-}
-
-.player__lede {
-    margin: 18px auto 0;
-    color: var(--ink-muted);
-}
-
-.player__stage {
-    position: relative;
-    will-change: transform;
-    transition: transform 0.2s linear;
-}
-
-.player__frame {
-    position: relative;
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 40px 120px rgba(0, 60, 160, 0.35), 0 8px 32px rgba(0, 0, 0, 0.6);
-    background: #000;
-}
-
-.player__chrome {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 12px 16px;
-    background: rgba(255, 255, 255, 0.06);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.player__dot {
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.18);
-}
-
-.player__tag {
-    margin-left: auto;
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: #8FC5FF;
-}
-
-.player__video {
-    display: block;
-    width: 100%;
-    height: auto;
-    background: #000;
-}
-
-.player__note {
-    margin: 14px auto 0;
-    max-width: 620px;
-    text-align: center;
-    font-size: 12.5px;
-    line-height: 1.7;
-    color: rgba(245, 245, 247, 0.55);
-}
-
-/* A slow light sweep across the "screen" — reads as the picture coming alive. */
-.player__scanline {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-        105deg,
-        transparent 30%,
-        rgba(255, 255, 255, 0.07) 46%,
-        rgba(255, 255, 255, 0.12) 50%,
-        rgba(255, 255, 255, 0.07) 54%,
-        transparent 70%
-    );
-    background-size: 250% 100%;
-    animation: sweep 7s var(--ease) infinite;
-    pointer-events: none;
-}
-
-@keyframes sweep {
-    0% {
-        background-position: 180% 0;
-    }
-    55%,
-    100% {
-        background-position: -80% 0;
-    }
-}
-
-.player__chips {
-    list-style: none;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 10px;
-    margin-top: clamp(40px, 5vw, 60px);
-}
-
-.chip {
-    padding: 8px 18px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.05);
-    font-size: 13.5px;
-    font-weight: 550;
-    color: #D6D6DB;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    transition: border-color 0.3s var(--ease), background-color 0.3s var(--ease),
-        color 0.3s var(--ease);
-}
-
-.chip:hover {
-    border-color: rgba(0, 122, 255, 0.55);
-    background: rgba(0, 122, 255, 0.14);
-    color: #fff;
-}
-
-.player__compare {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 20px;
-    margin-top: clamp(52px, 7vw, 88px);
-}
-
-.gen {
-    padding: 28px 28px 30px;
-    border-radius: var(--radius-lg);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.035);
-}
-
-.gen--good {
-    border-color: rgba(0, 122, 255, 0.4);
-    background: linear-gradient(165deg, rgba(0, 122, 255, 0.14), rgba(94, 92, 230, 0.06));
-    box-shadow: 0 20px 60px rgba(0, 90, 220, 0.18);
-}
-
-.gen__badge {
-    display: inline-block;
-    padding: 4px 12px;
-    border-radius: 999px;
-    font-size: 12.5px;
-    font-weight: 700;
-    letter-spacing: 0.03em;
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--ink-muted);
-    margin-bottom: 16px;
-}
-
-.gen--good .gen__badge {
-    background: var(--brand);
-    color: #fff;
-}
-
-.gen__title {
-    font-size: 19px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
-    margin-bottom: 10px;
-}
-
-.gen__desc {
-    font-size: 14.5px;
-    line-height: 1.72;
-    color: var(--ink-muted);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .player__scanline {
-        animation: none;
-    }
-
-    .player__stage {
-        transform: none !important;
-    }
-}
-
-@media (max-width: 560px) {
-    .gen {
-        padding: 22px 20px 24px;
-    }
-
-    .player__tag {
-        display: none;
-    }
-}
-</style>

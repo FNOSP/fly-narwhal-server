@@ -37,11 +37,15 @@ export default {
     },
 
     hero: {
+        pauseReel: '暫停背景影片',
+        playReel: '播放背景影片',
+        preview: '觀看片段',
+        headline: '今晚，放映什麼？',
         iconAlt: '飛鯨影視應用程式圖示',
-        brand: '飛鯨影視 2.0 · 煥新出發',
+        brand: '飛鯨影視 2.0',
         titleLine1: '把飛牛影視',
         titleLine2: '裝進你的桌面',
-        lede: '面向飛牛影視服務的第三方桌面用戶端。2.0 煥新出發：Flutter 原生重寫，內建 mpv 播放內核，涵蓋 Windows、macOS 與 Linux，支援智慧跳過片頭片尾與彈幕。',
+        lede: '第三方飛牛影視用戶端。在 Windows、macOS 或 Linux 開啟片庫，從上次停下的地方繼續看。',
         download: '下載用戶端',
         getAuthCode: '授權碼管理',
         guide: '使用說明',
@@ -49,10 +53,11 @@ export default {
     },
 
     renew: {
-        eyebrow: '2.0 · 煥新出發',
-        titleLine1: '不是小修小補，',
-        titleLine2: '是一次徹底的重做。',
-        lede: '從播放內核到視覺語言，飛鯨影視 2.0 把桌面觀影體驗從頭再做了一遍。',
+        headline: '從片庫到銀幕',
+        eyebrow: '桌面版 2.0',
+        titleLine1: '從視窗到畫面，',
+        titleLine2: '為桌面重新設計。',
+        lede: '用 Flutter 重寫介面，把 mpv 裝進播放器。選一款喜歡的主題，再挑一部今晚想看的電影。',
         pillars: [
             {
                 title: 'Flutter 原生重寫',
@@ -74,39 +79,38 @@ export default {
     },
 
     screenshots: {
+        nextFrame: '下一格',
+        prevFrame: '上一格',
         eyebrow: '介面預覽',
-        h2: '看起來，就是原生應用程式',
-        lede: '2.0 煥新出發：用 Flutter 重新建構桌面用戶端，不再依賴 JVM 執行環境，視窗互動與算繪都更貼近系統本身。',
-        switchAria: '預覽圖切換',
-        shots: [
-            {
-                alt: '飛鯨影視登入頁，Liquid Glass 液態玻璃質感',
-                title: '登入',
-                desc: '支援飛牛 ID 與 NAS 登入，連線位址、連接埠與 HTTPS 安全存取都可直接設定。',
-            },
-            {
-                alt: '飛鯨影視媒體庫首頁',
-                title: '媒體庫',
-                desc: '首頁彙整繼續觀看與媒體庫分類，電影、影集、動畫依分類與標籤瀏覽。',
-            },
-            {
-                alt: '飛鯨影視播放器，含中英雙語字幕與播放控制列',
-                title: '播放器',
-                desc: '內建 mpv 播放內核，支援 GPU 硬解、PGS/SUP 字幕與 HDR 動態範圍。',
-            },
-            {
-                alt: '飛鯨影視播放 8K 高碼率片源',
-                title: '8K 與高碼率',
-                desc: '原生解碼高碼率片源，搭配顯示卡硬解在桌面端直接播放，無需伺服器轉碼。',
-            },
-        ],
+        h2: '給片庫，換個光景。',
+        lede: '同一座片庫，14 種模樣。點選色塊切換主題，也可以暫停，慢慢看每一處細節。',
+        themes: {
+            rhone: { name: '羅訥星夜', line: '星光落進河裡，電影剛好開場。' },
+            veryPeri: { name: '長春花藍', line: '風掠過一層柔藍。' },
+            waterLilies: { name: '睡蓮·雲朵', line: '雲影游過睡蓮。' },
+            almondBlossom: { name: '杏花', line: '花枝從視窗探進來。' },
+            impressionSunrise: { name: '日出·印象', line: '一輪橘紅，照亮清晨的港口。' },
+            morandiRose: { name: '玫瑰灰霧', line: '玫瑰褪去幾分紅，留下薄霧。' },
+            morandiSage: { name: '鼠尾草綠', line: '灰調裡，透出一點草木綠。' },
+            candyGradMint: { name: '薄荷青檸', line: '薄荷拌青檸，清涼到眼底。' },
+            candyGradCoral: { name: '香芋珊瑚', line: '芋紫和珊瑚粉，融在一起。' },
+            orientalRouge: { name: '胭脂水紅', line: '一抹胭脂，暈開在素絹上。' },
+            orientalIndigo: { name: '黛藍遠山', line: '山色漸遠，黛藍漸淡。' },
+            jade: { name: '松林暗場', line: '松影深處，留一束光。' },
+            velvet: { name: '紅幕絨影', line: '紅幕拉開，好戲登場。' },
+            starryNight: { name: '星月夜', line: '今夜，在星空下散場。' },
+        },
+        pause: '暫停播放',
+        play: '播放主題短片',
+        home: '飛鯨影視首頁',
     },
 
     features: {
+        headline: '片庫裡的每一面',
         eyebrow: '核心特色',
-        h2Line1: '為桌面觀影',
-        h2Line2: '重新做一遍',
-        lede: '播放內核、字幕、跳過與彈幕都不是外掛功能，而是從頭依桌面端的使用方式設計的。',
+        h2Line1: '打開一部電影，',
+        h2Line2: '從容看到片尾。',
+        lede: '從硬體解碼到字幕、彈幕和跳過片頭，常用的播放選項都在手邊。',
         items: [
             {
                 title: 'Flutter 原生重寫',
@@ -214,8 +218,8 @@ export default {
 
     skip: {
         eyebrow: '智慧跳過',
-        h2Line1: '片頭、前情提要、下集預告，',
-        h2Line2: '都可以跳過',
+        h2Line1: '跳過片頭，',
+        h2Line2: '直接看正片。',
         lede: '跳過範圍從片頭片尾擴展到前情提要、下集預告與中插廣告；換過的片源會自動重新分析。',
         caption: '播放器內的「智慧跳過設定」：每一類都可單獨開關，自動跳過後仍可取消。',
         items: [
@@ -284,6 +288,9 @@ export default {
     },
 
     more: {
+        output: '畫面與聲音',
+        sources: '片源與頻道',
+        handbook: '放映手冊',
         eyebrow: '更多能力',
         h2Line1: '細節之處，',
         h2Line2: '處處都是為觀影設計的',
@@ -301,6 +308,8 @@ export default {
     },
 
     security: {
+        storage: '加密儲存',
+        password: '登入密碼',
         eyebrow: '安全',
         titleLine1: '你的密碼，',
         titleLine2: '不再明文落盤。',
@@ -319,7 +328,7 @@ export default {
 
     server: {
         eyebrow: '伺服器',
-        h2: '從 470 MB 到 120 MB，功能一項不缺',
+        h2: '記憶體用量降至約 120 MB',
         lede: '負責彈幕、片頭片尾分析與授權的伺服器經過了兩輪深度瘦身：記憶體占用降到原來的約四分之一，啟動只要約 0.2 秒，功能沒有任何刪減。',
         milestones: [
             { label: '優化前', value: '≈ 472 MB', note: '尚未瘦身時的基線' },
@@ -379,6 +388,7 @@ export default {
     },
 
     changelog: {
+        allVersions: '查看全部版本',
         eyebrow: '更新日誌',
         h2Line1: '持續進化，',
         h2Line2: '每個版本都有據可查。',
@@ -416,7 +426,7 @@ export default {
 
     faq: {
         eyebrow: '常見問題',
-        h2: '還想多瞭解一點？',
+        h2: '常見問題解答',
         items: [
             {
                 q: '播放影片支援硬體解碼嗎？',
@@ -446,10 +456,11 @@ export default {
     },
 
     cta: {
-        kicker: '飛鯨影視 2.0 · 煥新出發',
-        titleLine1: '把飛牛影視，',
-        titleLine2: '裝進你的每一塊螢幕。',
-        lede: '開源、免費、持續進化。現在下載，今晚的劇就用它看。',
+        headline: '選一部，開場。',
+        kicker: '飛鯨影視',
+        titleLine1: '今晚，',
+        titleLine2: '看點什麼？',
+        lede: '下載適合你電腦的版本，回到自己的片庫。',
         download: '下載用戶端',
         getAuthCode: '授權碼管理',
         linksAria: '專案連結',

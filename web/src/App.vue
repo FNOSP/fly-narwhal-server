@@ -116,7 +116,7 @@ function scrollToDownload() {
     <template v-else>
         <SiteNav :solid="navSolid" :progress="docProgress" @download="scrollToDownload" @auth="openAdmin" />
 
-        <main>
+        <main class="landing cinema">
             <HeroSection :version-label="versionLabel" @download="scrollToDownload" @auth="openAdmin" />
             <RenewSection />
             <ScreenshotSection />
@@ -128,15 +128,17 @@ function scrollToDownload() {
             <MoreFeaturesSection />
             <SecuritySection />
             <ServerSection />
-            <PlatformsSection />
-            <DownloadSection
-                :platform-groups="platformGroups"
-                :loading="loading"
-                :tag="tag"
-                :published-label="publishedLabel"
-                :release-url="releaseUrl"
-                :os-rules="osRules"
-            />
+            <div class="distribution">
+                <PlatformsSection />
+                <DownloadSection
+                    :platform-groups="platformGroups"
+                    :loading="loading"
+                    :tag="tag"
+                    :published-label="publishedLabel"
+                    :release-url="releaseUrl"
+                    :os-rules="osRules"
+                />
+            </div>
             <ChangelogSection />
             <FaqSection />
             <CtaSection @download="scrollToDownload" @auth="openAdmin" />

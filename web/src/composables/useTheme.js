@@ -36,13 +36,8 @@ function readStoredPreference() {
 function readInitialPreference() {
     const stored = readStoredPreference()
     if (stored) return stored
-    // No (valid) stored value: the head script already resolved the OS setting
-    // into data-theme. Reuse it so the first render matches what was painted.
-    const attr = document.documentElement.getAttribute('data-theme')
-    if (attr === 'light' || attr === 'dark') {
-        return attr === systemTheme() ? 'system' : attr
-    }
-    return 'system'
+    // Match the pre-paint default in index.html; only explicit system mode follows the OS.
+    return 'dark'
 }
 
 const preference = ref(readInitialPreference())

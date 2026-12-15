@@ -34,11 +34,15 @@ export default {
     },
 
     hero: {
+        pauseReel: 'Pause background video',
+        playReel: 'Play background video',
+        preview: 'Watch the demo',
+        headline: 'What’s on tonight?',
         iconAlt: 'Fly Narwhal app icon',
-        brand: 'Fly Narwhal 2.0 · A Fresh Start',
-        titleLine1: 'Put fnOS media',
-        titleLine2: 'right on your desktop',
-        lede: 'A third-party desktop client for fnOS media services. Version 2.0 is a fresh start: rewritten natively in Flutter with a built-in mpv playback core, covering Windows, macOS and Linux, with smart intro/outro skipping and danmaku.',
+        brand: 'Fly Narwhal 2.0',
+        titleLine1: 'Your fnOS library,',
+        titleLine2: 'on your desktop.',
+        lede: 'A third-party client for fnOS Media. Pick up where you left off on Windows, macOS or Linux.',
         download: 'Download',
         getAuthCode: 'Manage auth codes',
         guide: 'User guide',
@@ -46,10 +50,11 @@ export default {
     },
 
     renew: {
-        eyebrow: '2.0 · A Fresh Start',
-        titleLine1: 'Not a patch —',
-        titleLine2: 'a complete rebuild.',
-        lede: 'From the playback core to the visual language, Fly Narwhal 2.0 rebuilds the desktop viewing experience from the ground up.',
+        headline: 'From library to screen',
+        eyebrow: 'Desktop 2.0',
+        titleLine1: 'A new window',
+        titleLine2: 'on your library.',
+        lede: 'Fly Narwhal pairs a rebuilt Flutter interface with the mpv player. Pick a theme, then pick a film for tonight.',
         pillars: [
             {
                 title: 'Native Flutter rewrite',
@@ -71,39 +76,38 @@ export default {
     },
 
     screenshots: {
-        eyebrow: 'Screenshots',
-        h2: 'It looks like a native app',
-        lede: 'Version 2.0 is a fresh start: the desktop client is rebuilt in Flutter, no longer depending on the JVM runtime, with window interaction and rendering that sit closer to the system itself.',
-        switchAria: 'Switch preview image',
-        shots: [
-            {
-                alt: 'Fly Narwhal sign-in screen with a Liquid Glass texture',
-                title: 'Sign in',
-                desc: 'Supports both fnOS ID and NAS sign-in, with the address, port and HTTPS access all configurable directly.',
-            },
-            {
-                alt: 'Fly Narwhal media library home screen',
-                title: 'Media library',
-                desc: 'The home screen brings together continue-watching and library categories, browsing movies, series and anime by category and tag.',
-            },
-            {
-                alt: 'Fly Narwhal player with bilingual subtitles and playback controls',
-                title: 'Player',
-                desc: 'A built-in mpv playback core supporting GPU-accelerated decoding, PGS/SUP subtitles and HDR dynamic range.',
-            },
-            {
-                alt: 'Fly Narwhal playing an 8K high-bitrate source',
-                title: '8K and high bitrate',
-                desc: 'Decodes high-bitrate sources natively and, with GPU acceleration, plays them directly on the desktop — no server-side transcoding required.',
-            },
-        ],
+        nextFrame: 'Next frame',
+        prevFrame: 'Previous frame',
+        eyebrow: 'Interface preview',
+        h2: 'Your library, in a new light.',
+        lede: 'One library, 14 looks. Choose a swatch to switch themes, or pause for a closer look.',
+        themes: {
+            rhone: { name: 'Starry Night Over the Rhône', line: 'The first stars ripple on the river.' },
+            veryPeri: { name: 'Very Peri', line: 'A breeze stirs the blue.' },
+            waterLilies: { name: 'Water Lilies – The Clouds', line: 'Clouds drift between the lilies.' },
+            almondBlossom: { name: 'Almond Blossom', line: 'Blossoms reach across the window.' },
+            impressionSunrise: { name: 'Impression, Sunrise', line: 'An orange sun lights the harbour.' },
+            morandiRose: { name: 'Rose Mist', line: 'Rose petals soften in the mist.' },
+            morandiSage: { name: 'Sage Green', line: 'A hint of green peeks through grey.' },
+            candyGradMint: { name: 'Mint Lime', line: 'Cool mint meets a twist of lime.' },
+            candyGradCoral: { name: 'Taro Coral', line: 'Taro melts into coral pink.' },
+            orientalRouge: { name: 'Rouge Blossom', line: 'A stroke of rouge spreads over silk.' },
+            orientalIndigo: { name: 'Indigo Hills', line: 'Indigo fades into distant hills.' },
+            jade: { name: 'Pine shadows', line: 'Light slips through the pines.' },
+            velvet: { name: 'Velvet curtain', line: 'The velvet curtain rises.' },
+            starryNight: { name: 'Starry Night', line: 'The credits roll beneath the stars.' },
+        },
+        pause: 'Pause film',
+        play: 'Play theme film',
+        home: 'Fly Narwhal home',
     },
 
     features: {
+        headline: 'Inside your library',
         eyebrow: 'Features',
-        h2Line1: 'Built again, from scratch,',
-        h2Line2: 'for desktop viewing',
-        lede: 'The playback core, subtitles, skipping and danmaku are not bolt-on extras — each is designed from the ground up around desktop usage.',
+        h2Line1: 'From the first frame',
+        h2Line2: 'to the final credits.',
+        lede: 'Hardware decoding, subtitles, danmaku and intro skipping are all within reach.',
         items: [
             {
                 title: 'Native Flutter rewrite',
@@ -211,8 +215,8 @@ export default {
 
     skip: {
         eyebrow: 'Smart skip',
-        h2Line1: 'Intros, recaps, next-episode previews —',
-        h2Line2: 'all skippable',
+        h2Line1: 'Skip the intro.',
+        h2Line2: 'Get to the story.',
         lede: 'Skipping now extends beyond intros and outros to recaps, next-episode previews and mid-roll ads; replaced sources are re-analyzed automatically.',
         caption: 'The in-player “Smart skip” panel: each category has its own switch, and an automatic skip can still be undone.',
         items: [
@@ -281,6 +285,9 @@ export default {
     },
 
     more: {
+        output: 'Picture & sound',
+        sources: 'Sources & channels',
+        handbook: 'Field guide',
         eyebrow: 'More capabilities',
         h2Line1: 'Every detail,',
         h2Line2: 'designed for watching',
@@ -298,6 +305,8 @@ export default {
     },
 
     security: {
+        storage: 'Encrypted storage',
+        password: 'Password',
         eyebrow: 'Security',
         titleLine1: 'Your passwords,',
         titleLine2: 'never written to disk in plain text.',
@@ -316,7 +325,7 @@ export default {
 
     server: {
         eyebrow: 'Server',
-        h2: 'From 470 MB to 120 MB, with nothing cut',
+        h2: 'Down to about 120 MB of memory',
         lede: 'The server behind danmaku, intro/outro analysis and authorization has been slimmed down twice over: memory use is down to about a quarter of what it was, startup takes about 0.2 seconds, and no feature was removed.',
         milestones: [
             { label: 'Before', value: '≈ 472 MB', note: 'The pre-optimization baseline' },
@@ -376,6 +385,7 @@ export default {
     },
 
     changelog: {
+        allVersions: 'All releases',
         eyebrow: 'Changelog',
         h2Line1: 'Always evolving —',
         h2Line2: 'every release on the record.',
@@ -412,8 +422,8 @@ export default {
     },
 
     faq: {
-        eyebrow: 'FAQ',
-        h2: 'Want to know a little more?',
+        eyebrow: 'Frequently asked questions',
+        h2: 'Common questions',
         items: [
             {
                 q: 'Does video playback support hardware decoding?',
@@ -443,10 +453,11 @@ export default {
     },
 
     cta: {
-        kicker: 'Fly Narwhal 2.0 · A Fresh Start',
-        titleLine1: 'Put fnOS media',
-        titleLine2: 'on every screen you own.',
-        lede: 'Open source, free, always evolving. Download it now and watch tonight’s show on it.',
+        headline: 'Pick a film. Press play.',
+        kicker: 'Fly Narwhal',
+        titleLine1: 'What’s on',
+        titleLine2: 'tonight?',
+        lede: 'Download the edition for your computer and get back to your library.',
         download: 'Download',
         getAuthCode: 'Manage auth codes',
         linksAria: 'Project links',
