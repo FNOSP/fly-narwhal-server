@@ -1,7 +1,7 @@
 <script setup>
 import { useI18n } from '../composables/useI18n'
 import PlaybackScene from './PlaybackScene.vue'
-import image from '../assets/img/screenshot-player-8k.jpg'
+import image from '../assets/img/screenshot-danmu.webp'
 
 const { t } = useI18n()
 </script>
