@@ -18,6 +18,7 @@ export default {
 
     nav: {
         homeAria: '飛鯨影視首頁',
+        textWordmark: false,
         logoAria: '飛鯨影視',
         linksAria: '頁面導覽',
         menuAria: '展開選單',

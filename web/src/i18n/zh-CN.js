@@ -15,6 +15,7 @@ export default {
 
     nav: {
         homeAria: '飞鲸影视首页',
+        textWordmark: false,
         logoAria: '飞鲸影视',
         linksAria: '页面导航',
         menuAria: '展开菜单',

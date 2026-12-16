@@ -14,8 +14,9 @@ export default {
     },
 
     nav: {
-        homeAria: 'Fly Narwhal home',
-        logoAria: 'Fly Narwhal',
+        homeAria: 'FlyNarwhal home',
+        textWordmark: true,
+        logoAria: 'FlyNarwhal',
         linksAria: 'Page navigation',
         menuAria: 'Open menu',
         links: {
