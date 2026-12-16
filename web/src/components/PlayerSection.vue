@@ -1,7 +1,7 @@
 <script setup>
 import { useI18n } from '../composables/useI18n'
 import clip from '../assets/video/8k-60fps-demo.mp4'
-import eight from '../assets/img/screenshot-player-8k.jpg'
+import poster from '../assets/video/8k-60fps-demo-poster.webp'
 import { useDemoVideo } from '../composables/useDemoVideo'
 
 const { t } = useI18n()
@@ -20,7 +20,7 @@ const { reel, onPlay, onPause } = useDemoVideo()
         </div>
         <video
             :src="clip"
-            :poster="eight"
+            :poster="poster"
             ref="reel"
             preload="none"
             muted
