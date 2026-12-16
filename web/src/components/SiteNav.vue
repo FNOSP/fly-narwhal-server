@@ -93,8 +93,6 @@ onBeforeUnmount(() => {
     <header class="nav" :class="{ 'nav--solid': solid }">
         <div class="nav__inner shell">
             <a class="nav__brand" href="#top" :aria-label="t.nav.homeAria">
-                <!-- Inlined so the wordmark paths can follow --logo-ink while
-                     the whale icon keeps its original colors in both themes. -->
                 <div class="nav__logo" role="img" :aria-label="t.nav.logoAria" v-html="logoSvg"></div>
             </a>
 
@@ -189,16 +187,10 @@ onBeforeUnmount(() => {
     flex-shrink: 0;
 }
 
-/* Only the wordmark flips (--logo-ink via currentColor-style var on the
-   inlined SVG's paths); the whale icon stays colored in dark mode. The svg
-   comes through v-html, so :deep() is needed for sizing. */
 .nav__logo {
-    --logo-ink: #4A5568;
+    --logo-ink: var(--ink);
+    --logo-accent: var(--accent);
     display: block;
-}
-
-html[data-theme='dark'] .nav__logo {
-    --logo-ink: #F5F5F7;
 }
 
 .nav__logo :deep(svg) {
