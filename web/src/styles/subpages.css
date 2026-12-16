@@ -1,0 +1,270 @@
+:root:has(.subpage) {
+    --radius-lg: var(--cinema-radius);
+    --brand-wash: color-mix(in srgb, var(--accent) 5%, transparent);
+    --brand-tint: color-mix(in srgb, var(--accent) 12%, transparent);
+    --shadow-sm: none;
+    --danger-ink: light-dark(#b91c30, #ff909a);
+    --warning-ink: light-dark(#983500, #ffbc80);
+    accent-color: var(--accent);
+}
+.subpage {
+    min-height: 100svh;
+    overflow-wrap: anywhere;
+    --measure: 1120px;
+}
+.subpage .shell {
+    width: min(90%, var(--measure));
+    max-width: none;
+    padding-inline: 0;
+}
+.subpage__bar,
+.subpage__back,
+.subpage__actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.subpage .subpage__bar {
+    width: 100%;
+    padding-inline: max(5%, (100% - var(--measure)) / 2);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    height: var(--nav-h);
+    justify-content: space-between;
+    background: var(--chrome-glass);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--hairline);
+}
+.subpage__back {
+    min-height: 44px;
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--ink);
+}
+.subpage__back svg,
+.subpage__back:hover,
+.subpage .eyebrow {
+    color: var(--accent);
+}
+.subpage__crumb {
+    font-size: 13px;
+    color: var(--ink-muted);
+}
+.subpage__main {
+    padding-block: clamp(30px, 4vw, 60px) 72px;
+}
+.subpage__head {
+    margin-bottom: clamp(22px, 3vw, 36px);
+}
+.subpage .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 12px;
+    font:
+        700 13px/1.4 ui-monospace,
+        monospace;
+    letter-spacing: 0.1em;
+}
+.subpage .eyebrow::before {
+    content: '';
+    width: 30px;
+    height: 12px;
+    background: repeating-linear-gradient(
+        90deg,
+        currentColor 0 4px,
+        transparent 4px 7px
+    );
+    transform: skew(-18deg);
+}
+.subpage__title {
+    margin: 0;
+    font-size: clamp(32px, 4vw, 54px);
+    font-weight: 750;
+    line-height: 1.14;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+}
+.subpage__lede {
+    margin: 14px 0 0;
+    line-height: 1.7;
+    max-width: 72ch;
+    font-size: clamp(15px, 1.25vw, 17px);
+    color: var(--ink-muted);
+    text-wrap: pretty;
+}
+:root:has(.subpage) .btn-primary {
+    background: var(--accent);
+    color: var(--on);
+    border-color: transparent;
+    box-shadow: none;
+}
+:root:has(.subpage) .btn-primary:hover {
+    filter: brightness(1.08);
+    transform: translateY(-2px);
+}
+html:has(.subpage) {
+    scroll-padding-top: calc(var(--nav-h) + 8px);
+    scroll-behavior: auto;
+}
+.subpage :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+.subpage .btn,
+.subpage button {
+    min-height: 44px;
+}
+.subpage .gpage__toc {
+    margin: 0 0 24px;
+    justify-content: flex-start;
+    gap: 6px;
+}
+.subpage .gpage__toc-chip {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 12px;
+}
+.gpage__toc-chip span {
+    color: var(--accent);
+    font:
+        600 13px ui-monospace,
+        monospace;
+}
+.subpage .gpage__chapters {
+    max-width: none;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 880px) {
+    .gpage .subpage__main {
+        display: grid;
+        grid-template-columns: minmax(210px, 23%) minmax(0, 1fr);
+        column-gap: 32px;
+        align-items: start;
+    }
+    .gpage .subpage__head,
+    .gpage__foot {
+        grid-column: 1/-1;
+    }
+    .subpage .gpage__toc {
+        position: sticky;
+        top: calc(var(--nav-h) + 20px);
+        display: grid;
+        max-height: calc(100svh - var(--nav-h) - 40px);
+        overflow: auto;
+    }
+    .subpage .gpage__toc-chip {
+        background: none;
+        border-color: transparent;
+        font-size: 15px;
+    }
+    .subpage .gpage__toc-chip:hover {
+        background: var(--brand-tint);
+    }
+    .crpage__list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .subpage .crpage__item {
+        align-content: start;
+        padding-block: 20px;
+        border-bottom: 1px solid var(--hairline);
+        border-top: 0;
+    }
+    .crpage__item:nth-child(odd) {
+        border-right: 1px solid var(--hairline);
+    }
+    .subpage .crpage__name {
+        font-size: 17px;
+    }
+    .tlpage .subpage__head {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        column-gap: 20px;
+    }
+    .tlpage .subpage__head > :not(.tlpage__switch) {
+        grid-column: 1;
+    }
+    .subpage .tlpage__switch {
+        grid-area: 1/2/4;
+        align-self: end;
+        margin: 0;
+    }
+}
+.supage.subpage,
+.tlpage.subpage {
+    --measure: 980px;
+}
+.subpage .adpage__gate {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    background:
+        linear-gradient(100deg, var(--brand-wash), transparent), var(--surface);
+}
+.adpage__gate svg {
+    flex: none;
+    color: var(--accent);
+}
+.subpage .adpage__stat-num {
+    font-size: 26px;
+    font-variant-numeric: tabular-nums;
+}
+.adpage__stat:first-child .adpage__stat-num {
+    color: var(--accent);
+}
+.subpage .adpage__server-url input {
+    border-color: var(--hairline-strong);
+    background: var(--bg);
+    padding: 12px;
+}
+.subpage .adpage__tabs button {
+    flex: 0 1 auto;
+    cursor: pointer;
+}
+.adpage__table tbody tr:hover {
+    background: var(--brand-wash);
+}
+.adpage__panel-head {
+    flex-wrap: wrap;
+    gap: 12px;
+}
+@media (max-width: 640px) {
+    .subpage__crumb {
+        display: none;
+    }
+    .subpage .adpage__panel,
+    .subpage .adpage__overview,
+    .subpage .adpage__gate {
+        padding: 16px;
+        gap: 14px;
+    }
+    .subpage .adpage__legacy {
+        margin-left: 0;
+    }
+    .subpage .adpage__tabs button {
+        flex: 1;
+        padding-inline: 6px;
+    }
+    .subpage .gpage__toc-chip {
+        font-size: 13px;
+        gap: 6px;
+        padding-inline: 9px;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .subpage__head {
+        animation: subpage-enter 0.35s var(--ease);
+    }
+    @keyframes subpage-enter {
+        from {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+    }
+}

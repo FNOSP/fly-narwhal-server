@@ -1,4 +1,4 @@
-:root:has(main.landing)[data-theme='dark'] {
+:root[data-theme='dark'] {
     --bg: #0b1014;
     --surface: #141c21;
     --surface-2: #243037;
@@ -9,7 +9,7 @@
     --brand: #72c8ff;
     --brand-deep: #a6eaff;
 }
-:root:has(main.landing)[data-theme='light'] {
+:root[data-theme='light'] {
     --bg: #f1f6f0;
     --surface: #fffef8;
     --ink: #1a211e;
@@ -19,13 +19,13 @@
     --brand: #145f5a;
     --brand-deep: #064b45;
 }
-:root:has(main.landing) {
+:root {
     --accent: #d6fc75;
     --on: #122012;
     --cinema-radius: 22px;
     --chapter-space: clamp(50px, 6.5vw, 104px);
 }
-:root:has(main.landing)[data-theme='light'] {
+:root[data-theme='light'] {
     --accent: #30601e;
     --on: white;
 }
@@ -910,14 +910,14 @@
     background: #0004;
     color: white;
 }
-.landing .chsw .chsw__thumb {
+:is(.landing, .tlpage) .chsw .chsw__thumb {
     background: var(--accent);
     box-shadow: none;
 }
-.landing .chsw .chsw__btn--on {
+:is(.landing, .tlpage) .chsw .chsw__btn--on {
     color: var(--on);
 }
-.landing .chsw .chsw__btn {
+:is(.landing, .tlpage) .chsw .chsw__btn {
     padding: 9px 13px;
     flex: 1;
 }

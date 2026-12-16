@@ -15,9 +15,9 @@ const api = useAdminApi()
 const semiTheme = computed(() => ({
     algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
-        colorPrimary: isDark.value ? '#0A84FF' : '#007AFF',
-        colorBgBase: isDark.value ? '#1C1C1E' : '#FFFFFF',
-        colorTextBase: isDark.value ? '#F5F5F7' : '#1D1D1F',
+        colorPrimary: isDark.value ? '#d6fc75' : '#30601e',
+        colorBgBase: isDark.value ? '#141c21' : '#fffef8',
+        colorTextBase: isDark.value ? '#f1f5f4' : '#1a211e',
         borderRadius: 12,
         controlHeight: 40,
         fontSize: 14,
@@ -227,30 +227,34 @@ function confirmDisableLegacy() {
 </script>
 
 <template>
-    <div class="adpage">
-        <header class="adpage__bar shell">
-            <a class="adpage__back" href="#top">
+    <div class="adpage subpage">
+        <header class="subpage__bar shell">
+            <a class="subpage__back" href="#top">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M19 12H5M11 18l-6-6 6-6" />
                 </svg>
                 {{ t.common.backHome }}
             </a>
-            <div class="adpage__actions">
-                <span class="adpage__crumb">{{ t.admin.crumb }}</span>
+            <div class="subpage__actions">
+                <span class="subpage__crumb">{{ t.admin.crumb }}</span>
                 <LocaleToggle />
                 <ThemeToggle />
             </div>
         </header>
 
-        <main class="shell adpage__main">
-            <div class="adpage__head">
+        <main class="shell subpage__main">
+            <div class="subpage__head">
                 <p class="eyebrow">{{ t.admin.eyebrow }}</p>
-                <h1 class="adpage__title">{{ t.admin.title }}</h1>
-                <p class="adpage__lede">{{ t.admin.lede }}</p>
+                <h1 class="subpage__title">{{ t.admin.title }}</h1>
+                <p class="subpage__lede">{{ t.admin.lede }}</p>
             </div>
 
             <!-- Gate: not opened through the gateway, or not an admin -->
             <section v-if="sessionError" class="adpage__gate">
+                <svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <rect x="4" y="10" width="16" height="12" rx="3" />
+                    <path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v4" />
+                </svg>
                 <p class="adpage__gate-text">
                     {{ sessionError.kind === 'not-admin' ? t.admin.notAdmin : t.admin.notGateway }}
                 </p>
@@ -552,56 +556,7 @@ function confirmDisableLegacy() {
 </template>
 
 <style scoped>
-.adpage {
-    min-height: 100vh;
-}
 
-.adpage__bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 18px;
-}
-
-.adpage__back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13.5px;
-    color: var(--ink-muted);
-}
-
-.adpage__back:hover {
-    color: var(--ink);
-}
-
-.adpage__actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.adpage__crumb {
-    font-size: 12.5px;
-    color: var(--ink-muted);
-}
-
-.adpage__main {
-    padding: 34px 0 80px;
-}
-
-.adpage__title {
-    font-size: 30px;
-    font-weight: 700;
-    margin: 6px 0 10px;
-}
-
-.adpage__lede {
-    color: var(--ink-muted);
-    font-size: 14px;
-    line-height: 1.7;
-    max-width: 720px;
-}
 
 .adpage__gate {
     margin-top: 30px;
@@ -627,7 +582,7 @@ function confirmDisableLegacy() {
     padding: 12px 16px;
     border-radius: var(--radius-sm);
     background: rgba(255, 59, 48, 0.1);
-    color: #d70015;
+    color: var(--danger-ink);
     font-size: 13.5px;
 }
 
@@ -673,7 +628,7 @@ function confirmDisableLegacy() {
 }
 
 .adpage__stat--warn .adpage__stat-num {
-    color: #c93400;
+    color: var(--warning-ink);
 }
 
 .adpage__stat-label {
@@ -707,9 +662,9 @@ function confirmDisableLegacy() {
 }
 
 .adpage__tabs button.active {
-    background: var(--brand);
-    border-color: var(--brand);
-    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on);
 }
 
 .adpage__panel {
@@ -742,6 +697,8 @@ function confirmDisableLegacy() {
 }
 
 .adpage__table {
+    min-width: 820px;
+    overflow-wrap: normal;
     width: 100%;
     border-collapse: collapse;
     font-size: 13px;
@@ -776,17 +733,17 @@ function confirmDisableLegacy() {
 
 .adpage__badge--rw {
     background: var(--brand-tint);
-    color: var(--brand-deep);
+    color: var(--accent);
 }
 
 .adpage__badge--ro {
     background: rgba(255, 149, 0, 0.14);
-    color: #c93400;
+    color: var(--warning-ink);
 }
 
 .adpage__badge--legacy {
     background: rgba(255, 59, 48, 0.12);
-    color: #d70015;
+    color: var(--danger-ink);
 }
 
 .adpage__row--warn td {
@@ -813,12 +770,12 @@ function confirmDisableLegacy() {
 }
 
 .adpage__danger {
-    color: #d70015;
+    color: var(--danger-ink);
 }
 
 .adpage__danger-btn {
-    background: #d70015;
-    border-color: #d70015;
+    background: #c12232;
+    border-color: #c12232;
     color: #fff;
 }
 
@@ -847,7 +804,7 @@ function confirmDisableLegacy() {
 }
 
 .adpage__field input:focus {
-    border-color: var(--brand);
+    border-color: var(--accent);
 }
 
 .adpage__field :deep(.adpage__select.semi-select) {
@@ -863,7 +820,7 @@ function confirmDisableLegacy() {
 .adpage__field :deep(.adpage__select.semi-select:hover),
 .adpage__field :deep(.adpage__select.semi-select-focus),
 .adpage__field :deep(.adpage__select.semi-select-open) {
-    border-color: var(--brand);
+    border-color: var(--accent);
 }
 
 :global([data-theme="dark"] .adpage__select-dropdown) {
@@ -890,7 +847,7 @@ function confirmDisableLegacy() {
 }
 
 :global([data-theme="dark"] .adpage__select-dropdown .semi-select-option-selected .semi-select-option-icon) {
-    color: var(--brand);
+    color: var(--accent);
 }
 
 .adpage__form-actions {

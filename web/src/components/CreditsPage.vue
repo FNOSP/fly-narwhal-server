@@ -12,35 +12,34 @@ const noteOf = (key) => t.value.credits.notes[key]
 </script>
 
 <template>
-    <div class="crpage">
-        <header class="crpage__bar shell">
-            <a class="crpage__back" href="#top">
+    <div class="crpage subpage">
+        <header class="subpage__bar shell">
+            <a class="subpage__back" href="#top">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M19 12H5M11 18l-6-6 6-6" />
                 </svg>
                 {{ t.credits.backHome }}
             </a>
-            <div class="crpage__actions">
-                <span class="crpage__crumb">{{ t.credits.crumb }}</span>
+            <div class="subpage__actions">
+                <span class="subpage__crumb">{{ t.credits.crumb }}</span>
                 <LocaleToggle />
                 <ThemeToggle />
             </div>
         </header>
 
-        <main class="shell crpage__main">
-            <div class="crpage__head">
+        <main class="shell subpage__main">
+            <div class="subpage__head">
                 <p class="eyebrow">{{ t.credits.eyebrow }}</p>
-                <h1 class="crpage__title">{{ t.credits.title }}</h1>
-                <p class="crpage__lede">
+                <h1 class="subpage__title">{{ t.credits.title }}</h1>
+                <p class="subpage__lede">
                     {{ lede }}
                 </p>
             </div>
 
             <div class="crpage__groups">
                 <section
-                    v-for="(g, i) in creditGroups"
+                    v-for="g in creditGroups"
                     :key="g.groupKey"
-                    v-reveal="i * 80"
                     class="crpage__group"
                 >
                     <h2 class="crpage__group-title">
@@ -83,84 +82,12 @@ const noteOf = (key) => t.value.credits.notes[key]
 </template>
 
 <style scoped>
-.crpage {
-    min-height: 100svh;
-    background: var(--bg);
-}
 
-/* ---------- top bar (mirrors TimelinePage chrome) ---------- */
-
-.crpage__bar {
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    height: var(--nav-h);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--chrome-glass);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    border-bottom: 1px solid var(--hairline);
-}
-
-.crpage__actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.crpage__back {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink-soft);
-    transition: color 0.2s var(--ease);
-}
-
-.crpage__back:hover {
-    color: var(--brand);
-}
-
-.crpage__crumb {
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--ink-muted);
-}
-
-/* ---------- head ---------- */
-
-.crpage__main {
-    padding: clamp(56px, 8vw, 96px) 24px clamp(60px, 8vw, 96px);
-}
-
-.crpage__head {
-    text-align: center;
-    max-width: 640px;
-    margin: 0 auto clamp(44px, 6vw, 72px);
-}
-
-.crpage__title {
-    font-size: clamp(30px, 4.6vw, 52px);
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.14;
-}
-
-.crpage__lede {
-    margin-top: 16px;
-    font-size: clamp(15px, 1.6vw, 18px);
-    line-height: 1.7;
-    color: var(--ink-muted);
-}
 
 /* ---------- groups ---------- */
 
 .crpage__groups {
-    max-width: 860px;
+    max-width: 100%;
     margin: 0 auto;
     display: grid;
     gap: 22px;
@@ -190,7 +117,7 @@ const noteOf = (key) => t.value.credits.notes[key]
     padding: 1px 9px;
     border-radius: 999px;
     background: var(--brand-tint);
-    color: var(--brand-deep);
+    color: var(--accent);
     font-size: 12px;
     font-weight: 650;
     font-variant-numeric: tabular-nums;
@@ -202,7 +129,7 @@ const noteOf = (key) => t.value.credits.notes[key]
 
 .crpage__item {
     display: grid;
-    grid-template-columns: minmax(160px, 240px) 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px 24px;
     align-items: baseline;
     padding: 13px clamp(20px, 3vw, 30px);
@@ -228,13 +155,13 @@ const noteOf = (key) => t.value.credits.notes[key]
 }
 
 .crpage__name svg {
-    opacity: 0;
-    translate: -3px 3px;
+    opacity: 0.65;
+    color: var(--accent);
     transition: opacity 0.2s var(--ease), translate 0.2s var(--ease);
 }
 
 .crpage__item:hover .crpage__name {
-    color: var(--brand);
+    color: var(--accent);
 }
 
 .crpage__item:hover .crpage__name svg {
@@ -251,7 +178,7 @@ const noteOf = (key) => t.value.credits.notes[key]
 /* ---------- license note + foot ---------- */
 
 .crpage__license {
-    max-width: 860px;
+    max-width: 100%;
     margin: 36px auto 0;
     padding: 20px 26px;
     border-radius: var(--radius-md);
@@ -268,7 +195,7 @@ const noteOf = (key) => t.value.credits.notes[key]
 }
 
 .crpage__license a:hover {
-    color: var(--brand);
+    color: var(--accent);
 }
 
 .crpage__foot {

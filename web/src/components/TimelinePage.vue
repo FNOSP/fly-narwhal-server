@@ -14,7 +14,7 @@ const { t } = useI18n()
 const CAT_META = {
     Added: { color: 'var(--green)', bg: 'var(--green-tint)' },
     Changed: { color: 'var(--orange-deep)', bg: 'rgba(255, 149, 0, 0.14)' },
-    Fixed: { color: 'var(--brand-deep)', bg: 'var(--brand-tint)' },
+    Fixed: { color: 'var(--accent)', bg: 'var(--brand-tint)' },
 }
 
 function catMeta(name) {
@@ -40,26 +40,26 @@ watch(channel, () => {
 </script>
 
 <template>
-    <div class="tlpage">
-        <header class="tlpage__bar shell">
-            <a class="tlpage__back" href="#top">
+    <div class="tlpage subpage">
+        <header class="subpage__bar shell">
+            <a class="subpage__back" href="#top">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M19 12H5M11 18l-6-6 6-6" />
                 </svg>
                 {{ t.timeline.backHome }}
             </a>
-            <div class="tlpage__actions">
-                <span class="tlpage__crumb">{{ crumb }}</span>
+            <div class="subpage__actions">
+                <span class="subpage__crumb">{{ crumb }}</span>
                 <LocaleToggle />
                 <ThemeToggle />
             </div>
         </header>
 
-        <main class="shell tlpage__main">
-            <div class="tlpage__head">
+        <main class="shell subpage__main">
+            <div class="subpage__head">
                 <p class="eyebrow">{{ t.timeline.eyebrow }}</p>
-                <h1 class="tlpage__title">{{ t.timeline.title }}</h1>
-                <p class="tlpage__lede">
+                <h1 class="subpage__title">{{ t.timeline.title }}</h1>
+                <p class="subpage__lede">
                     {{ lede }}
                 </p>
                 <div class="tlpage__switch">
@@ -91,9 +91,8 @@ watch(channel, () => {
             <!-- vertical timeline -->
             <div v-else class="tl">
                 <div
-                    v-for="(v, i) in history"
+                    v-for="v in history"
                     :key="v.version"
-                    v-reveal="Math.min(i, 5) * 60"
                     class="tl__item"
                     :class="{ 'tl__item--open': open === v.version }"
                 >
@@ -155,78 +154,7 @@ watch(channel, () => {
 </template>
 
 <style scoped>
-.tlpage {
-    min-height: 100svh;
-    background: var(--bg);
-}
 
-/* ---------- top bar ---------- */
-
-.tlpage__bar {
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    height: var(--nav-h);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--chrome-glass);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    border-bottom: 1px solid var(--hairline);
-}
-
-.tlpage__actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.tlpage__back {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink-soft);
-    transition: color 0.2s var(--ease);
-}
-
-.tlpage__back:hover {
-    color: var(--brand);
-}
-
-.tlpage__crumb {
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--ink-muted);
-}
-
-/* ---------- head ---------- */
-
-.tlpage__main {
-    padding: clamp(56px, 8vw, 96px) 24px clamp(60px, 8vw, 96px);
-}
-
-.tlpage__head {
-    text-align: center;
-    margin-bottom: clamp(44px, 6vw, 72px);
-}
-
-.tlpage__title {
-    font-size: clamp(30px, 4.6vw, 52px);
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.14;
-}
-
-.tlpage__lede {
-    margin-top: 16px;
-    font-size: clamp(15px, 1.6vw, 18px);
-    line-height: 1.7;
-    color: var(--ink-muted);
-}
 
 .tlpage__switch {
     display: flex;
@@ -239,7 +167,7 @@ watch(channel, () => {
 .tlpage__skeleton {
     display: grid;
     gap: 22px;
-    max-width: 780px;
+    max-width: 100%;
     margin: 0 auto;
     padding-left: 42px;
 }
@@ -298,7 +226,7 @@ watch(channel, () => {
 /* ---------- vertical timeline ---------- */
 
 .tl {
-    max-width: 780px;
+    max-width: 100%;
     margin: 0 auto;
 }
 
@@ -327,7 +255,7 @@ watch(channel, () => {
     left: 50%;
     translate: -50% 0;
     width: 2px;
-    background: linear-gradient(180deg, rgba(0, 122, 255, 0.35), var(--rail-end));
+    background: linear-gradient(180deg, var(--accent), var(--rail-end));
 }
 
 .tl__item:last-child .tl__rail::before {
@@ -343,12 +271,12 @@ watch(channel, () => {
     height: 13px;
     border-radius: 50%;
     background: var(--surface-2);
-    border: 3px solid var(--brand);
+    border: 3px solid var(--accent);
     box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.1);
 }
 
 .tl__dot--latest {
-    border-color: #5E5CE6;
+    border-color: var(--accent);
     box-shadow: 0 0 0 5px rgba(94, 92, 230, 0.16);
     animation: latest-pulse 2.4s var(--ease) infinite;
 }
@@ -408,7 +336,7 @@ watch(channel, () => {
 .tl__item:hover .tl__chevron,
 .tl__item--open .tl__chevron {
     transform: rotate(180deg);
-    color: var(--brand);
+    color: var(--accent);
 }
 
 .tl__head {
@@ -436,8 +364,8 @@ watch(channel, () => {
 .tl__badge {
     padding: 3px 10px;
     border-radius: 999px;
-    background: linear-gradient(92deg, var(--brand), #5E5CE6);
-    color: #fff;
+    background: var(--accent);
+    color: var(--on);
     font-size: 11.5px;
     font-weight: 700;
     letter-spacing: 0.05em;
