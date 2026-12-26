@@ -385,6 +385,11 @@ export default {
         publishedNote: '{published}全部安装包及 SHA256SUMS 校验文件见 ',
         publishedNoteTail: '。',
         releasesPage: 'GitHub Releases 页面',
+        proxyLabel: '下载代理',
+        proxyDirect: '不使用代理',
+        proxyCustom: '自定义',
+        proxyPlaceholder: 'https://example.com/',
+        proxyInvalidUrl: '请输入有效的 HTTPS 代理地址',
     },
 
     changelog: {

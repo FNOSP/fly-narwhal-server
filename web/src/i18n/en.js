@@ -383,6 +383,11 @@ export default {
         publishedNote: '{published}All packages and the SHA256SUMS checksum file are on the ',
         publishedNoteTail: '.',
         releasesPage: 'GitHub Releases page',
+        proxyLabel: 'Download proxy',
+        proxyDirect: 'No proxy',
+        proxyCustom: 'Custom',
+        proxyPlaceholder: 'https://example.com/',
+        proxyInvalidUrl: 'Enter a valid HTTPS proxy address',
     },
 
     changelog: {

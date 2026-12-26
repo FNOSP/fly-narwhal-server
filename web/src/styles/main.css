@@ -51,6 +51,7 @@
     /* ---- semantic ---- */
     --green: #248A3D;
     --green-tint: rgba(52, 199, 89, 0.12);
+    --danger: #D70015;
     --orange: #FF9500;
     --orange-deep: #B25000;
 
@@ -110,6 +111,7 @@
 
     --green: #30D158;
     --green-tint: rgba(48, 209, 88, 0.16);
+    --danger: #FF453A;
     --orange: #FF9F0A;
     --orange-deep: #FF9F0A;
 

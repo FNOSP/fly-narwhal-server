@@ -25,7 +25,7 @@ import AdminPage from './components/admin/AdminPage.vue'
 import SiteFooter from './components/SiteFooter.vue'
 import { useRelease } from './composables/useRelease'
 
-const { loading, tag, releaseUrl, platformGroups, versionLabel, publishedLabel, osRules } = useRelease()
+const { loading, tag, releaseUrl, platformGroups, versionLabel, publishedLabel, osRules, proxyPrefix, setProxyPrefix } = useRelease()
 
 // The old one-shot bootstrap code is gone; "获取授权码" now opens the admin
 // page (same SPA) where per-client codes are created.
@@ -137,6 +137,8 @@ function scrollToDownload() {
                     :published-label="publishedLabel"
                     :release-url="releaseUrl"
                     :os-rules="osRules"
+                    :proxy-prefix="proxyPrefix"
+                    @update:proxy-prefix="setProxyPrefix"
                 />
             </div>
             <ChangelogSection />

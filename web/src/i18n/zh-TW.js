@@ -386,6 +386,11 @@ export default {
         publishedNote: '{published}全部安裝檔及 SHA256SUMS 校驗檔案見 ',
         publishedNoteTail: '。',
         releasesPage: 'GitHub Releases 頁面',
+        proxyLabel: '下載代理',
+        proxyDirect: '不使用代理',
+        proxyCustom: '自訂',
+        proxyPlaceholder: 'https://example.com/',
+        proxyInvalidUrl: '請輸入有效的 HTTPS 代理位址',
     },
 
     changelog: {

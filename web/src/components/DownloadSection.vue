@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue'
 import { PLATFORM_LOGOS as LOGOS } from '../assets/platforms'
 import { useI18n, format } from '../composables/useI18n'
+import { proxiedUrl } from '../lib/downloadProxy'
+import ProxySelect from './ProxySelect.vue'
 
 const props = defineProps({
     platformGroups: { type: Object, default: () => ({}) },
@@ -10,7 +12,9 @@ const props = defineProps({
     releaseUrl: { type: String, default: '' },
     tag: { type: String, default: '' },
     osRules: { type: Array, required: true },
+    proxyPrefix: { type: String, required: true },
 })
+const emit = defineEmits(['update:proxyPrefix'])
 
 const { t } = useI18n()
 
@@ -86,7 +90,14 @@ const activeArch = computed(() => {
     const chosen = archChoice.value[displayOs.value]
     return list.some((a) => a.key === chosen) ? chosen : list[0].key
 })
-const rows = computed(() => platform.value?.byArch[activeArch.value] ?? [])
+const rows = computed(() => {
+    const list = platform.value?.byArch[activeArch.value] ?? []
+    // 代理前缀一变，所有行的下载链接立刻按新前缀重算。
+    return list.map((row) => ({
+        ...row,
+        url: proxiedUrl(props.proxyPrefix, row.officialUrl),
+    }))
+})
 
 // Recommendation (tag + brand highlight) only appears on the row that matches
 // the visitor's own platform AND architecture; every other row renders neutral.
@@ -174,6 +185,11 @@ function toggleNote() {
                             </button>
                         </div>
                     </div>
+
+                    <ProxySelect
+                        :model-value="proxyPrefix"
+                        @update:model-value="emit('update:proxyPrefix', $event)"
+                    />
 
                     <!-- loading skeleton -->
                     <div v-if="loading" class="rows">
