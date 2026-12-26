@@ -52,6 +52,10 @@ public class SmartSkipConfig {
     private int introEndOffset;
     private int introStartOffset;
     private int creditsEndOffset;
+    /** Playback start offset for credits only; never inherits the intro offset. */
+    private int creditsStartOffset;
+    /** Apply the credits end offset even when the end snaps to the file boundary. */
+    private boolean includeCreditsEndOffsetWhenSnapping;
 
     // ---- Chapter patterns ----
     private String chapterAnalyzerIntroductionPattern;
@@ -177,6 +181,8 @@ public class SmartSkipConfig {
                 .introEndOffset(0)
                 .introStartOffset(0)
                 .creditsEndOffset(0)
+                .creditsStartOffset(0)
+                .includeCreditsEndOffsetWhenSnapping(false)
                 .chapterAnalyzerIntroductionPattern(DEFAULT_CHAPTER_INTRO_PATTERN)
                 .chapterAnalyzerEndCreditsPattern(DEFAULT_CHAPTER_CREDITS_PATTERN)
                 .chapterAnalyzerRecapPattern(DEFAULT_CHAPTER_RECAP_PATTERN)

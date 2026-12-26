@@ -91,7 +91,12 @@ public class SegmentHelper {
         // Upstream applies the start offset after all other start adjustments, and skips
         // it for snapped starts (IncludeIntroStartOffsetWhenSnapping defaults to false).
         if (!snapToEpisodeStart) {
-            adjustedStart = clamp(adjustedStart + config.getIntroStartOffset(), 0, duration);
+            int startOffset = switch (mode) {
+                case INTRODUCTION -> config.getIntroStartOffset();
+                case CREDITS -> config.getCreditsStartOffset();
+                default -> 0;
+            };
+            adjustedStart = clamp(adjustedStart + startOffset, 0, duration);
         }
 
         // ---- End ----
@@ -99,13 +104,20 @@ public class SegmentHelper {
         double adjustedEnd = rawEnd;
         if (rawEnd >= duration - config.getEndSnapThreshold() - EPSILON) {
             adjustedEnd = duration;
+            if (mode == AnalysisMode.CREDITS && config.isIncludeCreditsEndOffsetWhenSnapping()) {
+                adjustedEnd = clamp(adjustedEnd - config.getCreditsEndOffset(), 0, duration);
+            }
         } else {
             if (useChapters && !chapters.isEmpty()) {
                 TimeRange searchRange = getSearchRange(adjustedEnd, duration, inward, outward);
                 adjustedEnd = getChapterBoundary(chapters, adjustedEnd, searchRange);
             }
 
-            double endOffset = mode == AnalysisMode.CREDITS ? config.getCreditsEndOffset() : config.getIntroEndOffset();
+            double endOffset = switch (mode) {
+                case INTRODUCTION -> config.getIntroEndOffset();
+                case CREDITS -> config.getCreditsEndOffset();
+                default -> 0;
+            };
             adjustedEnd -= endOffset;
             adjustedEnd = clamp(adjustedEnd, 0, duration);
 

@@ -72,6 +72,7 @@ public class SmartSkipConfigService {
                 .introEndOffset(clampInt(c.getIntroEndOffset(), -60, 60))
                 .introStartOffset(clampInt(c.getIntroStartOffset(), -60, 60))
                 .creditsEndOffset(clampInt(c.getCreditsEndOffset(), -60, 60))
+                .creditsStartOffset(clampInt(c.getCreditsStartOffset(), -60, 60))
                 .maximumFingerprintPointDifferences(clampInt(c.getMaximumFingerprintPointDifferences(), 0, 32))
                 .maximumTimeSkip(clampDouble(c.getMaximumTimeSkip(), 0.5, 10.0))
                 .blackFrameMinimumPercentage(clampInt(c.getBlackFrameMinimumPercentage(), 0, 100))

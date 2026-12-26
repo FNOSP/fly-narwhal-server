@@ -180,83 +180,39 @@ public class FFmpegWrapper {
         return !hwAccelDisabled && !args.isEmpty();
     }
 
+    /** Transient probe failures throw and are deliberately never memoized. */
     public static boolean isFfmpegAvailable() {
-        Boolean cached = FFMPEG_AVAILABLE;
-        if (cached != null) {
-            return cached;
-        }
         synchronized (CAPABILITY_LOCK) {
-            cached = FFMPEG_AVAILABLE;
-            if (cached != null) {
-                return cached;
+            if (FFMPEG_AVAILABLE == null) {
+                FFMPEG_AVAILABLE = FFmpegCapabilityProbe.check(
+                        List.of(FFMPEG_PATH, "-version"), "ffmpeg version ", null,
+                        TimeUnit.SECONDS.toMillis(SmartSkipConfig.PROBE_TIMEOUT_SECONDS));
             }
-            boolean available;
-            try {
-                Process process = new ProcessBuilder(FFMPEG_PATH, "-version")
-                    .redirectErrorStream(true)
-                    .start();
-                process.waitFor();
-                available = process.exitValue() == 0;
-            } catch (Exception e) {
-                available = false;
-            }
-            FFMPEG_AVAILABLE = available;
-            return available;
+            return FFMPEG_AVAILABLE;
         }
     }
 
     public static boolean isChromaprintMuxerAvailable() {
-        Boolean cached = CHROMAPRINT_MUXER_AVAILABLE;
-        if (cached != null) {
-            return cached;
-        }
         synchronized (CAPABILITY_LOCK) {
-            cached = CHROMAPRINT_MUXER_AVAILABLE;
-            if (cached != null) {
-                return cached;
+            if (CHROMAPRINT_MUXER_AVAILABLE == null) {
+                CHROMAPRINT_MUXER_AVAILABLE = isFfmpegAvailable() && FFmpegCapabilityProbe.check(
+                        List.of(FFMPEG_PATH, "-hide_banner", "-h", "muxer=chromaprint"),
+                        "Muxer chromaprint", "Unknown format 'chromaprint'",
+                        TimeUnit.SECONDS.toMillis(SmartSkipConfig.PROBE_TIMEOUT_SECONDS));
             }
-            boolean available;
-            if (!isFfmpegAvailable()) {
-                available = false;
-            } else {
-                try {
-                    Process process = new ProcessBuilder(FFMPEG_PATH, "-hide_banner", "-h", "muxer=chromaprint")
-                        .redirectErrorStream(true)
-                        .start();
-                    process.waitFor();
-                    available = process.exitValue() == 0;
-                } catch (Exception e) {
-                    available = false;
-                }
-            }
-            CHROMAPRINT_MUXER_AVAILABLE = available;
-            return available;
+            return CHROMAPRINT_MUXER_AVAILABLE;
         }
     }
 
     public static boolean isSilencedetectFilterAvailable() {
-        Boolean cached = SILENCEDETECT_FILTER_AVAILABLE;
-        if (cached != null) {
-            return cached;
-        }
         synchronized (CAPABILITY_LOCK) {
-            cached = SILENCEDETECT_FILTER_AVAILABLE;
-            if (cached != null) {
-                return cached;
+            if (SILENCEDETECT_FILTER_AVAILABLE == null) {
+                SILENCEDETECT_FILTER_AVAILABLE = isFfmpegAvailable() && FFmpegCapabilityProbe.check(
+                        List.of(FFMPEG_PATH, "-hide_banner", "-h", "filter=silencedetect"),
+                        "Filter silencedetect", "Unknown filter 'silencedetect'",
+                        TimeUnit.SECONDS.toMillis(SmartSkipConfig.PROBE_TIMEOUT_SECONDS));
             }
-            boolean available = false;
-            if (isFfmpegAvailable()) {
-                try {
-                    Process process = new ProcessBuilder(FFMPEG_PATH, "-hide_banner", "-h", "filter=silencedetect")
-                        .redirectErrorStream(true)
-                        .start();
-                    available = process.waitFor(5, TimeUnit.SECONDS) && process.exitValue() == 0;
-                } catch (Exception e) {
-                    available = false;
-                }
-            }
-            SILENCEDETECT_FILTER_AVAILABLE = available;
-            return available;
+            return SILENCEDETECT_FILTER_AVAILABLE;
         }
     }
 
@@ -299,7 +255,10 @@ public class FFmpegWrapper {
 
         // Fingerprints are audio-only (-vn), so hardware video decode never applies.
         int[] fingerprint = fingerprintOnce(path, start, duration);
-        return fingerprint == null ? new int[0] : fingerprint;
+        if (fingerprint == null) {
+            throw new IOException("FFmpeg fingerprint extraction failed: " + path);
+        }
+        return fingerprint;
     }
 
     /** Returns null when ffmpeg itself failed. */
@@ -415,7 +374,10 @@ public class FFmpegWrapper {
             log.warn("Hardware-accelerated black-frame scan failed for {}; retrying in software decode", path);
             frames = detectBlackFramesOnce(path, range, minimumPercentage, threshold, amount, keyframesOnly, List.of());
         }
-        return frames == null ? List.of() : frames;
+        if (frames == null) {
+            throw new IOException("FFmpeg black-frame scan failed: " + path);
+        }
+        return frames;
     }
 
     /** Returns null when ffmpeg itself failed (so the caller can retry in software). */

@@ -1,6 +1,5 @@
 package com.jankinwu.flynarwhal.web.db;
 
-import com.jankinwu.flynarwhal.web.config.BuildVersionConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -40,7 +39,7 @@ class DatabaseMigrationRunnerTest {
         DriverManagerDataSource ds = freshDatabase();
         new DatabaseMigrationRunner(ds).run(null);
 
-        assertEquals(BuildVersionConfiguration.BASE_VERSION, version(jdbc(ds)));
+        assertEquals("2.1.2", version(jdbc(ds)));
         assertFinalSchema(jdbc(ds));
     }
 
@@ -57,7 +56,7 @@ class DatabaseMigrationRunnerTest {
 
         new DatabaseMigrationRunner(ds).run(null);
 
-        assertEquals(BuildVersionConfiguration.BASE_VERSION, version(jdbc));
+        assertEquals("2.1.2", version(jdbc));
         assertFinalSchema(jdbc);
     }
 
@@ -128,7 +127,7 @@ class DatabaseMigrationRunnerTest {
 
         new DatabaseMigrationRunner(ds).run(null);
 
-        assertEquals(BuildVersionConfiguration.BASE_VERSION, version(jdbc));
+        assertEquals("2.1.2", version(jdbc));
         assertFinalSchema(jdbc);
         assertTrue(hasColumn(jdbc, "THUMBNAIL_SCAN_CONFIG", "last_inaccessible_dirs"),
                 "the dev scan config already has the inaccessible-dir list");
@@ -159,6 +158,24 @@ class DatabaseMigrationRunnerTest {
         assertEquals("2.2.1", version(jdbc));
         assertTrue(!hasColumn(jdbc, "THUMBNAIL_TASKS", "error_code"),
                 "a database newer than the app must not be migrated");
+    }
+
+    @Test
+    void upgradesReleased211WithoutChangingExistingSettings() throws Exception {
+        DriverManagerDataSource ds = freshDatabase();
+        JdbcTemplate jdbc = jdbc(ds);
+        jdbc.execute("CREATE TABLE USER_SMART_SKIP_CONFIG (USER_GUID VARCHAR(64) PRIMARY KEY, CREDITS_END_OFFSET INT)");
+        jdbc.update("INSERT INTO USER_SMART_SKIP_CONFIG VALUES ('user-a', 7)");
+        recordVersion(jdbc, "2.1.1");
+        new DatabaseMigrationRunner(ds).run(null);
+        assertEquals("2.1.2", version(jdbc));
+        assertEquals(7, jdbc.queryForObject("SELECT CREDITS_END_OFFSET FROM USER_SMART_SKIP_CONFIG", Integer.class));
+        assertTrue(hasColumn(jdbc, "USER_SMART_SKIP_CONFIG", "credits_start_offset"));
+        assertTrue(hasColumn(jdbc, "USER_SMART_SKIP_CONFIG", "include_credits_end_offset_when_snapping"));
+        assertTrue(hasColumn(jdbc, "CREDITS_SEGMENTS", "episode_segment_id"));
+        assertTrue(hasColumn(jdbc, "SEASON_PREVIEW_POLICY", "derive_preview_from_credits"));
+        new DatabaseMigrationRunner(ds).run(null);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM USER_SMART_SKIP_CONFIG", Integer.class));
     }
 
     private static JdbcTemplate jdbc(DriverManagerDataSource ds) {

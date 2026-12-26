@@ -47,6 +47,9 @@ public class ChromaprintAnalyzer {
 
         int[] fingerprint = ffmpegWrapper.getFingerprint(episode.getPath(), start, end - start);
 
+        if (fingerprint == null) {
+            throw new java.io.IOException("Fingerprint scan failed: " + episode.getPath());
+        }
         if (mode == AnalysisMode.CREDITS) {
             // Reverse array for credits analysis
             for(int i = 0; i < fingerprint.length / 2; i++) {

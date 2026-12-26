@@ -14,7 +14,11 @@ import java.util.List;
 @AllArgsConstructor
 public class EpisodeSegmentsResponse {
     private SegmentDTO intro;
+    /** Final credits run for older clients; never spans intervening story. */
     private SegmentDTO credits;
+
+    /** Separate credits ranges, preserving any intervening content. */
+    private List<SegmentDTO> creditsSegments;
     private SegmentDTO recap;
     private SegmentDTO preview;
 

@@ -73,6 +73,22 @@ public class CreditsBlackFrameAnalyzer {
     }
 
     private Segment detectBlackFrameCredits(QueuedEpisode episode, List<BlackFrame> blackFrames) {
+        List<Segment> candidates = detectBlackFrameCandidates(episode, blackFrames);
+        return candidates.isEmpty() ? null : candidates.get(0);
+    }
+
+    /** All raw visual candidates, before playback offsets and cross-source combination. */
+    public List<Segment> detectCandidates(QueuedEpisode episode) throws Exception {
+        List<BlackFrame> frames = ffmpegWrapper.detectBlackFrames(episode.getPath(),
+                new TimeRange(episode.getCreditsFingerprintStart(), episode.getDuration()),
+                0, config.getBlackFrameThreshold(), 0, true);
+        if (frames == null) {
+            throw new java.io.IOException("Credits keyframe scan failed: " + episode.getPath());
+        }
+        return detectBlackFrameCandidates(episode, CreditSceneBuilder.orderFrames(frames));
+    }
+
+    private List<Segment> detectBlackFrameCandidates(QueuedEpisode episode, List<BlackFrame> blackFrames) {
         double fingerprintStart = episode.getCreditsFingerprintStart();
         double fingerprintEnd = episode.getDuration();
         int minimumDuration = config.getMinimumCreditsDuration();
@@ -88,12 +104,12 @@ public class CreditsBlackFrameAnalyzer {
         if (scenes.isEmpty()) {
             List<CreditScene> candidates = CreditSceneBuilder.detectCreditSceneCandidates(blackFrames, minimum);
             if (candidates.isEmpty()) {
-                return null;
+                return List.of();
             }
             blackIntervals = detectBlackIntervals(episode, candidates, minimum, minimumDuration, fingerprintStart, fingerprintEnd);
             scenes = CreditSceneBuilder.detectIntervalSupportedCreditScenes(blackFrames, blackIntervals, minimum, minimumDuration);
             if (scenes.isEmpty()) {
-                return null;
+                return List.of();
             }
         } else if (scenes.size() == 1
                 && CreditSceneMetrics.calculate(blackFrames, scenes.get(0), minimum).isSparse(scenes.get(0), minimumDuration)) {
@@ -108,6 +124,7 @@ public class CreditsBlackFrameAnalyzer {
         List<CreditScene> ranked = rankCreditCandidates(scenes, blackIntervals);
         CreditsBoundaryRefiner boundaryRefiner = config.isRefineCreditsBoundary() ? new CreditsBoundaryRefiner(ffmpegWrapper) : null;
 
+        List<Segment> result = new ArrayList<>();
         for (CreditScene scene : ranked) {
             double refinedStartTime = scene.getStartTime();
             if (boundaryRefiner != null) {
@@ -124,11 +141,29 @@ public class CreditsBlackFrameAnalyzer {
             if (segment.getDuration() >= minimumDuration) {
                 log.trace("Found valid credits segment: start={}s, end={}s, duration={}s",
                         segment.getStart(), segment.getEnd(), segment.getDuration());
-                return segment;
+                result.add(segment);
             }
         }
 
-        return null;
+        // Multiple runs expose earlier candidates which the old latest-only selector
+        // discarded. A substantial loss of black after the minimum credits duration
+        // ends an earlier roll; later transition blacks must not pull story into it.
+        double latestStart = result.stream().mapToDouble(Segment::getStart).max().orElse(0);
+        return result.stream().map(segment -> segment.getStart() < latestStart
+                ? trimBeforeStory(segment, blackFrames, fingerprintStart, minimum, minimumDuration) : segment).toList();
+    }
+
+    static Segment trimBeforeStory(Segment segment, List<BlackFrame> frames, double windowStart,
+                                   int minimumBlackPercentage, int minimumDuration) {
+        int storyThreshold = Math.max(0, minimumBlackPercentage - 20);
+        for (BlackFrame frame : frames) {
+            double time = windowStart + frame.getTime();
+            if (time < segment.getStart() + minimumDuration || time > segment.getEnd()) continue;
+            if (frame.getPercentage() < storyThreshold) {
+                return new Segment(segment.getStart(), time, true);
+            }
+        }
+        return segment;
     }
 
     private Segment detectNonBlackCredits(QueuedEpisode episode) {

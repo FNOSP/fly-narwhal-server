@@ -54,12 +54,17 @@ public class BatchChromaprintAnalyzer implements MediaFileAnalyzer {
             }
             try {
                 int[] fp = chromaprintAnalyzer.getFingerprint(ep, mode);
+                if (fp == null && !ep.isAnalyzed(mode)) {
+                    ep.setAnalysisFailed(true);
+                }
                 if (fp != null && fp.length > 0) {
                     setFingerprint(ep, mode, intsToBytes(fp));
                     setFingerprintHash(ep, mode, expectedHash);
                 }
             } catch (Exception e) {
-                ep.setAnalysisFailed(true);
+                if (!ep.isAnalyzed(mode)) {
+                    ep.setAnalysisFailed(true);
+                }
                 log.error("Error generating fingerprint for " + ep.getPath(), e);
             }
         }
@@ -69,6 +74,7 @@ public class BatchChromaprintAnalyzer implements MediaFileAnalyzer {
         // loop let whichever partner happened to come first decide the segment, so a
         // short shared logo could beat the real theme found against another episode.
         Map<String, Segment> best = new HashMap<>();
+        Map<String, Map<String, SharedPreviewBoundaryVote.Vote>> previewVotes = new HashMap<>();
         for (int i = 0; i < episodes.size(); i++) {
             QueuedEpisode current = episodes.get(i);
             if (current.isAnalyzed(mode)) continue;
@@ -98,6 +104,12 @@ public class BatchChromaprintAnalyzer implements MediaFileAnalyzer {
                         if (side.isAnalyzed(mode)) continue;
                         Segment candidate = evaluateCandidate(side, result.get(side.getPath()), mode);
                         if (candidate == null) continue;
+                        if (mode == AnalysisMode.CREDITS && side.isDerivePreviewFromCredits()) {
+                            QueuedEpisode partner = side == current ? other : current;
+                            previewVotes.computeIfAbsent(side.getPath(), key -> new HashMap<>())
+                                    .put(partner.getPath(), new SharedPreviewBoundaryVote.Vote(
+                                            partner.getEpisodeNumber(), partner.getPath(), candidate));
+                        }
                         Segment saved = best.get(side.getPath());
                         if (isBetterCandidate(candidate, saved, mode)) {
                             best.put(side.getPath(), candidate);
@@ -113,6 +125,14 @@ public class BatchChromaprintAnalyzer implements MediaFileAnalyzer {
         for (QueuedEpisode episode : episodes) {
             Segment candidate = best.get(episode.getPath());
             if (candidate == null || episode.isAnalyzed(mode)) continue;
+            if (mode == AnalysisMode.CREDITS && episode.isDerivePreviewFromCredits()) {
+                double oldEnd = candidate.getEnd();
+                candidate = SharedPreviewBoundaryVote.shorten(candidate, episode.getEpisodeNumber(),
+                        episode.getDuration(), List.copyOf(previewVotes.getOrDefault(episode.getPath(), Map.of()).values()), config);
+                if (candidate.getEnd() < oldEnd) {
+                    episode.setCreditsPreviewBoundary(candidate.getEnd());
+                }
+            }
             log.info("Found {} via Chromaprint for {}: {}-{}", mode, episode.getPath(),
                     candidate.getStart(), candidate.getEnd());
             episode.setSegment(mode, candidate);

@@ -48,6 +48,8 @@ public class UserSmartSkipConfig {
     private Integer introEndOffset;
     private Integer introStartOffset;
     private Integer creditsEndOffset;
+    private Integer creditsStartOffset;
+    private Boolean includeCreditsEndOffsetWhenSnapping;
 
     private String chapterAnalyzerIntroductionPattern;
     private String chapterAnalyzerEndCreditsPattern;
@@ -113,6 +115,9 @@ public class UserSmartSkipConfig {
                 .introEndOffset(introEndOffset != null ? introEndOffset : defaults.getIntroEndOffset())
                 .introStartOffset(introStartOffset != null ? introStartOffset : defaults.getIntroStartOffset())
                 .creditsEndOffset(creditsEndOffset != null ? creditsEndOffset : defaults.getCreditsEndOffset())
+                .creditsStartOffset(creditsStartOffset != null ? creditsStartOffset : defaults.getCreditsStartOffset())
+                .includeCreditsEndOffsetWhenSnapping(includeCreditsEndOffsetWhenSnapping != null
+                        ? includeCreditsEndOffsetWhenSnapping : defaults.isIncludeCreditsEndOffsetWhenSnapping())
                 .chapterAnalyzerIntroductionPattern(chapterAnalyzerIntroductionPattern != null ? chapterAnalyzerIntroductionPattern : defaults.getChapterAnalyzerIntroductionPattern())
                 .chapterAnalyzerEndCreditsPattern(chapterAnalyzerEndCreditsPattern != null ? chapterAnalyzerEndCreditsPattern : defaults.getChapterAnalyzerEndCreditsPattern())
                 .chapterAnalyzerRecapPattern(chapterAnalyzerRecapPattern != null ? chapterAnalyzerRecapPattern : defaults.getChapterAnalyzerRecapPattern())
@@ -169,6 +174,8 @@ public class UserSmartSkipConfig {
         entity.setIntroEndOffset(config.getIntroEndOffset());
         entity.setIntroStartOffset(config.getIntroStartOffset());
         entity.setCreditsEndOffset(config.getCreditsEndOffset());
+        entity.setCreditsStartOffset(config.getCreditsStartOffset());
+        entity.setIncludeCreditsEndOffsetWhenSnapping(config.isIncludeCreditsEndOffsetWhenSnapping());
         entity.setChapterAnalyzerIntroductionPattern(config.getChapterAnalyzerIntroductionPattern());
         entity.setChapterAnalyzerEndCreditsPattern(config.getChapterAnalyzerEndCreditsPattern());
         entity.setChapterAnalyzerRecapPattern(config.getChapterAnalyzerRecapPattern());

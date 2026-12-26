@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.jankinwu.flynarwhal.core.analyzer.AnalyzerFactory;
 import com.jankinwu.flynarwhal.core.analyzer.MediaFileAnalyzer;
 import com.jankinwu.flynarwhal.core.analyzer.SegmentHelper;
+import com.jankinwu.flynarwhal.core.analyzer.CreditsPreviewDeriver;
 import com.jankinwu.flynarwhal.core.data.*;
 import com.jankinwu.flynarwhal.core.dto.request.EpisodeDetailRequest;
 import com.jankinwu.flynarwhal.core.dto.response.EpisodeSegmentsResponse;
@@ -54,6 +55,8 @@ public class AnalysisService {
     private final GpuDecodeConfigService gpuConfigService;
     private final TransactionTemplate transactionTemplate;
     private final AnalysisEntityMapper analysisEntityMapper;
+    private final CreditsSegmentStore creditsSegmentStore;
+    private final SeasonPreviewPolicyService previewPolicyService;
     private final BlockingDeque<AnalyzeJob> analyzeJobQueue = new LinkedBlockingDeque<>();
 
     @PostConstruct
@@ -72,7 +75,9 @@ public class AnalysisService {
                            MediaFileScanner mediaFileScanner,
                            GpuDecodeConfigService gpuConfigService,
                            TransactionTemplate transactionTemplate,
-                           AnalysisEntityMapper analysisEntityMapper) {
+                           AnalysisEntityMapper analysisEntityMapper,
+                           CreditsSegmentStore creditsSegmentStore,
+                           SeasonPreviewPolicyService previewPolicyService) {
         this.tvSeasonInfoMapper = tvSeasonInfoMapper;
         this.episodeSegmentMapper = episodeSegmentMapper;
         this.commercialSegmentMapper = commercialSegmentMapper;
@@ -83,6 +88,8 @@ public class AnalysisService {
         this.gpuConfigService = gpuConfigService;
         this.transactionTemplate = transactionTemplate;
         this.analysisEntityMapper = analysisEntityMapper;
+        this.creditsSegmentStore = creditsSegmentStore;
+        this.previewPolicyService = previewPolicyService;
     }
 
     private void processQueue() {
@@ -229,6 +236,9 @@ public class AnalysisService {
         EpisodeSegmentsResponse response = new EpisodeSegmentsResponse();
         response.setIntro(toSegmentDTO(segment.getIntroStart(), segment.getIntroEnd()));
         response.setCredits(toSegmentDTO(segment.getCreditsStart(), segment.getCreditsEnd()));
+        List<SegmentDTO> credits = creditsSegmentStore.load(segment.getId());
+        response.setCreditsSegments(credits.isEmpty() && response.getCredits() != null
+                ? List.of(response.getCredits()) : credits);
         response.setRecap(toSegmentDTO(segment.getRecapStart(), segment.getRecapEnd()));
         response.setPreview(toSegmentDTO(segment.getPreviewStart(), segment.getPreviewEnd()));
         response.setCommercials(loadCommercialSegments(segment.getId()));
@@ -275,7 +285,9 @@ public class AnalysisService {
             }
             log.info("Found {} episodes", queue.size());
 
-            upsertEpisodeSegmentsFromQueue(seasonGuid, queue, AnalysisStatus.IN_PROGRESS);
+            analyzerFactory.verifyCapabilities(config);
+            boolean derivePreviews = previewPolicyService.shouldDerive(seasonGuid);
+            queue.forEach(episode -> episode.setDerivePreviewFromCredits(derivePreviews));
             hydrateQueueFromExistingSegments(seasonGuid, queue);
             prepareEpisodesForAnalysis(queue, config);
             runDefaultAnalysis(queue, config);
@@ -284,6 +296,10 @@ public class AnalysisService {
             updateAnalysisStatus(seasonGuid, resolveSeasonStatus(summary));
         } catch (Exception e) {
             log.error("Error during analysis for series {}", seasonGuid, e);
+            episodeSegmentMapper.update(null, new UpdateWrapper<EpisodeSegment>()
+                    .eq("season_guid", seasonGuid)
+                    .in("status", AnalysisStatus.PENDING.name(), AnalysisStatus.IN_PROGRESS.name())
+                    .set("status", AnalysisStatus.FAILED.name()).set("update_time", LocalDateTime.now()));
             updateAnalysisStatus(seasonGuid, AnalysisStatus.FAILED);
             throw e;
         }
@@ -303,8 +319,8 @@ public class AnalysisService {
                 }
                 ep.setAnalyzed(mode, false);
                 ep.setSegment(mode, null);
+                ep.setAnalyzerAction(mode, null);
             }
-            ep.setAnalysisFailed(false);
         }
     }
 
@@ -329,7 +345,7 @@ public class AnalysisService {
         // a zero-duration episode would settle it as analyzed with nothing found.
         // persistResults still marks these FAILED (retryable) rather than COMPLETED.
         List<QueuedEpisode> analyzable = queue.stream()
-                .filter(ep -> ep.getDuration() > 0)
+                .filter(ep -> ep.getDuration() > 0 && !ep.isAnalysisFailed())
                 .collect(Collectors.toList());
         for (QueuedEpisode ep : queue) {
             if (ep.getDuration() <= 0) {
@@ -358,6 +374,7 @@ public class AnalysisService {
                     mode, isAnime, isMovie, action, config, ffmpegWrapper, segmentHelper);
             runAnalyzers(analyzers, analyzable, mode);
         }
+        analyzable.forEach(episode -> CreditsPreviewDeriver.derive(episode, config));
     }
 
     private void runAnalyzers(List<MediaFileAnalyzer> analyzers, List<QueuedEpisode> queue, AnalysisMode mode) {
@@ -365,6 +382,13 @@ public class AnalysisService {
             try {
                 analyzer.analyze(queue, mode);
             } catch (Exception e) {
+                // A batch-level failure must not turn the cleared working copy into
+                // a successful "nothing found" result for any unfinished episode.
+                for (QueuedEpisode episode : queue) {
+                    if (!episode.isAnalyzed(mode)) {
+                        episode.setAnalysisFailed(true);
+                    }
+                }
                 log.error("Error running analyzer " + analyzer.getClass().getSimpleName(), e);
             }
         }
@@ -406,7 +430,19 @@ public class AnalysisService {
         try {
             // A failure (bad probe or analyzer exception) must not be cached as
             // "no segments" — mark it retryable instead.
+            if (!ep.isAnalysisFailed() && (ep.getFileVersion() == null
+                    || !ep.getFileVersion().stillMatches(ep.getPath()))) {
+                log.warn("Media changed or became unavailable during analysis of {}; discarding this pass", ep.getPath());
+                ep.setAnalysisFailed(true);
+            }
             boolean failed = ep.getDuration() <= 0 || ep.isAnalysisFailed();
+            if (failed) {
+                // Preserve the last complete result, including fingerprints, actions
+                // and commercial child rows. A failed run only changes its status.
+                updateEpisodeStatus(seasonGuid, ep.getEpisodeNumber(), AnalysisStatus.FAILED,
+                        ep.getEpisodeGuid(), ep.getPath());
+                return true;
+            }
 
             boolean isNew = (segment == null);
             if (isNew) {
@@ -430,8 +466,9 @@ public class AnalysisService {
             EpisodeSegment persisted = segment;
             boolean newRow = isNew;
             transactionTemplate.executeWithoutResult(tx -> {
-                saveOrUpdateEpisodeSegment(persisted, now, newRow);
+                saveSuccessfulEpisode(persisted, now, newRow);
                 replaceCommercialSegments(persisted.getId(), ep.getCommercialSegments(), now);
+                creditsSegmentStore.replace(persisted.getId(), ep.getCreditsSegments(), now);
             });
 
             return failed;
@@ -502,6 +539,30 @@ public class AnalysisService {
         }
     }
 
+    /** A complete successful result replaces nullable values instead of retaining stale ranges. */
+    private void saveSuccessfulEpisode(EpisodeSegment row, LocalDateTime now, boolean isNew) {
+        if (isNew) {
+            saveOrUpdateEpisodeSegment(row, now, true);
+            return;
+        }
+        UpdateWrapper<EpisodeSegment> update = new UpdateWrapper<>();
+        update.eq("id", row.getId())
+                .set("guid", row.getGuid()).set("file_path", row.getFilePath())
+                .set("duration", row.getDuration()).set("file_mtime", row.getFileMtime())
+                .set("intro_start", row.getIntroStart()).set("intro_end", row.getIntroEnd())
+                .set("credits_start", row.getCreditsStart()).set("credits_end", row.getCreditsEnd())
+                .set("recap_start", row.getRecapStart()).set("recap_end", row.getRecapEnd())
+                .set("preview_start", row.getPreviewStart()).set("preview_end", row.getPreviewEnd())
+                .set("intro_fingerprint", row.getIntroFingerprint())
+                .set("credits_fingerprint", row.getCreditsFingerprint())
+                .set("recap_fingerprint", row.getRecapFingerprint())
+                .set("intro_fp_window_hash", row.getIntroFpWindowHash())
+                .set("credit_fp_window_hash", row.getCreditFpWindowHash())
+                .set("action", row.getAction()).set("status", row.getStatus().name())
+                .set("update_time", now);
+        episodeSegmentMapper.update(null, update);
+    }
+
     private void saveOrUpdateEpisodeSegment(EpisodeSegment segment, LocalDateTime now, boolean isNew) {
         if (isNew) {
             segment.setCreateTime(now);
@@ -528,8 +589,10 @@ public class AnalysisService {
             segment.setSeasonGuid(seasonGuid);
             segment.setEpisodeNumber(episodeNumber);
         }
-        segment.setGuid(guid);
-        segment.setFilePath(filePath);
+        if (isNew) {
+            segment.setGuid(guid);
+            segment.setFilePath(filePath);
+        }
         segment.setStatus(status);
         saveOrUpdateEpisodeSegment(segment, now, isNew);
     }
@@ -546,14 +609,23 @@ public class AnalysisService {
             // Upstream #977: record the file version with every analysis. A file replaced
             // under the same path keeps its episode number, so without this its stale
             // fingerprints and segments would stay settled forever.
-            Long currentMtime = readFileMtime(ep.getPath());
-            ep.setFileMtime(currentMtime);
+            try {
+                MediaFileVersion version = MediaFileVersion.read(ep.getPath());
+                ep.setFileVersion(version);
+                ep.setFileMtime(version.modified().toMillis());
+            } catch (Exception e) {
+                ep.setAnalysisFailed(true);
+                log.warn("Cannot inspect media {}; keeping previous analysis", ep.getPath());
+                continue;
+            }
+            Long currentMtime = ep.getFileMtime();
 
             if (existing != null) {
-                if (isReplacedFile(existing, currentMtime)) {
-                    log.info("Media file for episode {} was replaced (analyzed mtime {}, current {}); clearing cached analysis and re-analyzing",
-                            ep.getEpisodeNumber(), existing.getFileMtime(), currentMtime);
-                    clearReplacedEpisodeRow(existing);
+                if (isReplacedFile(existing, currentMtime)
+                        || (existing.getFilePath() != null && !existing.getFilePath().equals(ep.getPath()))) {
+                    log.info("Media file for episode {} was replaced; probing fresh metadata without deleting the stored result",
+                            ep.getEpisodeNumber());
+                    ep.setDuration(0);
                 } else {
                     ep.setIntroFingerprint(existing.getIntroFingerprint());
                     ep.setCreditsFingerprint(existing.getCreditsFingerprint());
@@ -568,6 +640,11 @@ public class AnalysisService {
                     if (intro != null) ep.setIntroSegment(intro);
                     Segment credits = toSegment(existing.getCreditsStart(), existing.getCreditsEnd());
                     if (credits != null) ep.setCreditsSegment(credits);
+                    List<SegmentDTO> creditRuns = creditsSegmentStore.load(existing.getId());
+                    if (!creditRuns.isEmpty()) {
+                        ep.setCreditsSegments(creditRuns.stream().map(value -> new Segment(
+                                value.getStart().doubleValue(), value.getEnd().doubleValue(), value.isValid())).toList());
+                    }
                     Segment recap = toSegment(existing.getRecapStart(), existing.getRecapEnd());
                     if (recap != null) ep.setRecapSegment(recap);
                     Segment preview = toSegment(existing.getPreviewStart(), existing.getPreviewEnd());
@@ -600,57 +677,6 @@ public class AnalysisService {
     private boolean isReplacedFile(EpisodeSegment existing, Long currentMtime) {
         return existing.getFileMtime() != null && currentMtime != null
                 && !existing.getFileMtime().equals(currentMtime);
-    }
-
-    /**
-     * Wipe the automatic analysis data of a replaced file. Explicit sets are required
-     * because updateById skips null fields; the row identity (season, episode number,
-     * guid, path) is kept so the fresh analysis updates it in place.
-     */
-    private void clearReplacedEpisodeRow(EpisodeSegment existing) {
-        UpdateWrapper<EpisodeSegment> clear = new UpdateWrapper<>();
-        clear.eq("id", existing.getId())
-                .set("intro_start", null).set("intro_end", null)
-                .set("credits_start", null).set("credits_end", null)
-                .set("recap_start", null).set("recap_end", null)
-                .set("preview_start", null).set("preview_end", null)
-                .set("intro_fingerprint", null).set("credits_fingerprint", null).set("recap_fingerprint", null)
-                .set("intro_fp_window_hash", null).set("credit_fp_window_hash", null)
-                .set("duration", null)
-                .set("action", null)
-                .set("file_mtime", null);
-        episodeSegmentMapper.update(null, clear);
-        commercialSegmentMapper.delete(
-                new QueryWrapper<CommercialSegment>().eq("episode_segment_id", existing.getId()));
-    }
-
-    /** Last-modified time (epoch millis) of a media file, or null when it cannot be stat'ed. */
-    private Long readFileMtime(String path) {
-        try {
-            java.nio.file.Path resolved = resolveMediaPath(path);
-            if (resolved == null) {
-                return null;
-            }
-            return java.nio.file.Files.getLastModifiedTime(resolved).toMillis();
-        } catch (Exception e) {
-            log.debug("Could not read modification time for {}: {}", path, e.getMessage());
-            return null;
-        }
-    }
-
-    /** Media paths arrive as plain paths or file: URIs (same conversion ffmpeg input uses). */
-    private java.nio.file.Path resolveMediaPath(String path) {
-        if (path == null || path.isBlank()) {
-            return null;
-        }
-        try {
-            if (path.startsWith("file:")) {
-                return java.nio.file.Path.of(java.net.URI.create(path));
-            }
-            return java.nio.file.Path.of(path);
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     private Segment toSegment(BigDecimal start, BigDecimal end) {
@@ -718,35 +744,12 @@ public class AnalysisService {
                 segment.setEpisodeNumber(ep.getEpisodeNumber());
             }
 
-            analysisEntityMapper.updateEpisodeFromRequest(segment, ep);
+            if (isNew) {
+                analysisEntityMapper.updateEpisodeFromRequest(segment, ep);
+            }
             segment.setStatus(status);
             saveOrUpdateEpisodeSegment(segment, now, isNew);
         }
-    }
-
-    private void upsertEpisodeSegmentsFromQueue(String seasonGuid, List<QueuedEpisode> queue, AnalysisStatus status) {
-        transactionTemplate.executeWithoutResult(tx -> {
-            LocalDateTime now = LocalDateTime.now();
-            List<EpisodeSegment> existingSegments = episodeSegmentMapper.selectList(
-                new QueryWrapper<EpisodeSegment>().eq("season_guid", seasonGuid)
-            );
-            Map<Integer, EpisodeSegment> segmentMap = existingSegments.stream()
-                .collect(Collectors.toMap(EpisodeSegment::getEpisodeNumber, s -> s, (a, b) -> a));
-
-            for (QueuedEpisode ep : queue) {
-                EpisodeSegment segment = segmentMap.get(ep.getEpisodeNumber());
-                boolean isNew = segment == null;
-                if (isNew) {
-                    segment = new EpisodeSegment();
-                    segment.setSeasonGuid(seasonGuid);
-                    segment.setEpisodeNumber(ep.getEpisodeNumber());
-                }
-
-                analysisEntityMapper.updateEpisodeFromQueuedEpisode(segment, ep);
-                segment.setStatus(status);
-                saveOrUpdateEpisodeSegment(segment, now, isNew);
-            }
-        });
     }
 
     private EpisodeSegment findEpisodeSegmentBySeriesAndNumber(String seasonGuid, int episodeNumber) {

@@ -53,6 +53,15 @@ public class ChapterAnalyzer {
      * every member of the run except the last.
      */
     public List<Segment> findMatchingChapters(QueuedEpisode episode, AnalysisMode mode) {
+        return findMatchingChapters(episode, mode, true);
+    }
+
+    /** Authored ranges before playback adjustment, used as hard credits boundaries. */
+    public List<Segment> findRawMatchingChapters(QueuedEpisode episode, AnalysisMode mode) {
+        return findMatchingChapters(episode, mode, false);
+    }
+
+    private List<Segment> findMatchingChapters(QueuedEpisode episode, AnalysisMode mode, boolean adjust) {
         List<Segment> matches = new ArrayList<>();
         try {
             String patternStr = patternFor(mode);
@@ -76,7 +85,7 @@ public class ChapterAnalyzer {
             }
 
             boolean reversed = (mode == AnalysisMode.CREDITS || mode == AnalysisMode.PREVIEW);
-            boolean allowsMultiple = allowsMultipleMatches(mode);
+            boolean allowsMultiple = allowsMultipleMatches(mode) || (!adjust && mode == AnalysisMode.CREDITS);
             double minDur = minimumDurationFor(mode);
             double maxDur = maximumDurationFor(mode, episode);
 
@@ -126,7 +135,8 @@ public class ChapterAnalyzer {
                 // Chapter-derived segments are chapter-sourced: they keep the configured
                 // offsets and the episode start/end snaps, but no chapter, silence or
                 // keyframe snap (upstream #1118), so an authored mark cannot drift.
-                Segment adjusted = segmentHelper.adjustSegment(segment, mode, episode, config, true);
+                Segment adjusted = adjust
+                        ? segmentHelper.adjustSegment(segment, mode, episode, config, true) : segment;
                 if (adjusted != null && adjusted.isValid()) {
                     matches.add(adjusted);
                 }
@@ -135,6 +145,7 @@ public class ChapterAnalyzer {
                 }
             }
         } catch (Exception e) {
+            episode.setAnalysisFailed(true);
             log.error("Error analyzing chapters", e);
         }
         return matches;
