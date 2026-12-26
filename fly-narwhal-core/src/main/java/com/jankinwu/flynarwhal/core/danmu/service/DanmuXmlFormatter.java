@@ -23,17 +23,7 @@ public final class DanmuXmlFormatter {
     private static String list2Xml(DanmuModel data) {
         String color = data.getColor();
         int colorInt;
-        if (color != null && color.startsWith("#")) {
-            colorInt = Integer.parseInt(color.substring(1), 16);
-        } else if (color != null) {
-            try {
-                colorInt = Integer.parseInt(color);
-            } catch (NumberFormatException e) {
-                colorInt = 0xFFFFFF;
-            }
-        } else {
-            colorInt = 0xFFFFFF;
-        }
+        colorInt = parseColor(color);
 
         Map<String, Object> style = data.getStyle();
         int size = 25;
@@ -53,6 +43,24 @@ public final class DanmuXmlFormatter {
         int time = (int) data.getTime();
         int mode = data.getMode();
         return "    <d p=\"" + time + "," + mode + "," + size + "," + colorInt + ",0,0,0,0\">" + text + "</d>";
+    }
+
+    private static int parseColor(String raw) {
+        if (raw == null || raw.isBlank()) return 0xFFFFFF;
+        String color = raw.trim();
+        if (color.startsWith("#")) color = color.substring(1);
+        if (color.length() == 3) {
+            color = "" + color.charAt(0) + color.charAt(0)
+                    + color.charAt(1) + color.charAt(1)
+                    + color.charAt(2) + color.charAt(2);
+        }
+        if (color.length() == 8) color = color.substring(2);
+        if (!color.matches("[0-9a-fA-F]{6}")) return 0xFFFFFF;
+        try {
+            return Integer.parseInt(color, 16) & 0xFFFFFF;
+        } catch (NumberFormatException e) {
+            return 0xFFFFFF;
+        }
     }
 
     private static String escapeXml(String text) {

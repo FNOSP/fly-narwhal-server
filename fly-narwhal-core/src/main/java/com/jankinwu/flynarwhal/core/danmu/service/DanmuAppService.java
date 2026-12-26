@@ -3,17 +3,26 @@ package com.jankinwu.flynarwhal.core.danmu.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jankinwu.flynarwhal.core.danmu.config.DanmuMatchProperties;
+import com.jankinwu.flynarwhal.core.danmu.fetcher.impl.AnimekoDanmuFetcher;
+import com.jankinwu.flynarwhal.core.danmu.fetcher.impl.BahamutDanmuFetcher;
 import com.jankinwu.flynarwhal.core.danmu.fetcher.impl.DandanDanmuFetcher;
 import com.jankinwu.flynarwhal.core.danmu.fetcher.impl.DandanPlayOfficialDanmuFetcher;
+import com.jankinwu.flynarwhal.core.danmu.fetcher.impl.FiveDmDanmuFetcher;
+import com.jankinwu.flynarwhal.core.danmu.fetcher.impl.LanercDanmuFetcher;
+import com.jankinwu.flynarwhal.core.danmu.fetcher.impl.RenrenDanmuFetcher;
 import com.jankinwu.flynarwhal.core.danmu.model.DanmuModel;
 import com.jankinwu.flynarwhal.core.danmu.repository.DandanAccount;
 import com.jankinwu.flynarwhal.core.danmu.repository.DanmuSourceConfigProvider;
 import com.jankinwu.flynarwhal.core.danmu.repository.DanmuUrlRepository;
+import com.jankinwu.flynarwhal.core.danmu.util.DubVersionNormalizer;
 import com.jankinwu.flynarwhal.core.danmu.util.EpisodeTitleParser;
+import com.jankinwu.flynarwhal.core.danmu.util.PublicUrlGuard;
+import com.jankinwu.flynarwhal.core.danmu.util.SeasonEpisodeResolver;
 import com.jankinwu.flynarwhal.core.danmu.util.TitleNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.brotli.dec.BrotliInputStream;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -62,9 +71,11 @@ public class DanmuAppService {
     private static final String MIGU_SEARCH_URL = "https://jadeite.migu.cn/search/v3/open-search";
     private static final String MIGU_CONTENT_INFO_URL = "https://v3-sc.miguvideo.com/program/v4/cont/content-info/%s/1";
 
+    private static final int MAX_HTTP_REDIRECTS = 5;
+    private static final int MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024;
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(10))
             .build();
 
@@ -95,6 +106,22 @@ public class DanmuAppService {
     @Value("${danmu.source.dandan.relay-url:}")
     private String dandanRelay = "";
 
+    /** Optional anime-specific sources; all are optional so unit constructions can omit them. */
+    @Autowired(required = false)
+    private FiveDmDanmuFetcher fiveDmFetcher;
+
+    @Autowired(required = false)
+    private LanercDanmuFetcher lanercFetcher;
+
+    @Autowired(required = false)
+    private AnimekoDanmuFetcher animekoFetcher;
+
+    @Autowired(required = false)
+    private BahamutDanmuFetcher bahamutFetcher;
+
+    @Autowired(required = false)
+    private RenrenDanmuFetcher renrenFetcher;
+
     public Object getDanmu(
             String doubanId,
             String title,
@@ -116,6 +143,11 @@ public class DanmuAppService {
         if (sanitizedType == null || sanitizedType.isEmpty()) sanitizedType = "json";
 
         if (sanitizedUrl != null && !sanitizedUrl.isEmpty()) {
+            if (!isSafeUserUrl(sanitizedUrl)) {
+                log.warn("Rejected unsafe danmu url");
+                if ("xml".equalsIgnoreCase(sanitizedType)) return DanmuXmlFormatter.toXml(List.of());
+                return List.of();
+            }
             List<DanmuModel> list = danmuService.getDanmu(sanitizedUrl);
             if (list.isEmpty()) {
                 list = new ArrayList<>(fetchFromFallbackServer(sanitizedUrl));
@@ -143,7 +175,9 @@ public class DanmuAppService {
             String key = entry.getKey();
             for (String u : entry.getValue()) {
                 String cleaned = sanitizeUrlValue(u);
-                if (cleaned != null) tasks.add(new Task(key, cleaned));
+                if (cleaned != null && (isSafeUserUrl(cleaned) || isConfiguredFallbackPage(cleaned))) {
+                    tasks.add(new Task(key, cleaned));
+                }
             }
         }
 
@@ -257,6 +291,7 @@ public class DanmuAppService {
         String sanitizedUrl = sanitizeStr(url);
         Map<String, List<String>> urlDict;
         if (sanitizedUrl != null && !sanitizedUrl.isEmpty()) {
+            if (!isSafeUserUrl(sanitizedUrl)) return new HashMap<>();
             urlDict = new HashMap<>();
             urlDict.put("1", Collections.singletonList(sanitizedUrl));
         } else {
@@ -328,12 +363,36 @@ public class DanmuAppService {
         return List.of(fallbackServer.trim());
     }
 
+    /**
+     * User-supplied URLs are only allowed to reach public HTTP(S) hosts. Pseudo
+     * URLs (dandan:/lanerc:/...) are internal and never hit the public network
+     * directly, so they pass without DNS validation.
+     */
+    private boolean isSafeUserUrl(String url) {
+        if (url == null || url.isBlank()) return false;
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            return lower.startsWith(DandanDanmuFetcher.SCHEME)
+                    || lower.startsWith(DandanPlayOfficialDanmuFetcher.SCHEME)
+                    || lower.startsWith(FiveDmDanmuFetcher.SCHEME)
+                    || lower.startsWith(LanercDanmuFetcher.SCHEME)
+                    || lower.startsWith(AnimekoDanmuFetcher.SCHEME)
+                    || lower.startsWith(BahamutDanmuFetcher.SCHEME)
+                    || lower.startsWith(RenrenDanmuFetcher.SCHEME);
+        }
+        return PublicUrlGuard.isAllowedHttpUrl(url);
+    }
+
     private List<DanmuModel> fetchFromFallbackServer(String playUrl) {
         if (playUrl == null || playUrl.isEmpty()) {
             return Collections.emptyList();
         }
         List<String> servers = effectiveFallbackServers();
         for (int i = 0; i < servers.size(); i++) {
+            if (!PublicUrlGuard.isAllowedHttpUrl(servers.get(i)) && !isConfiguredFallbackServer(servers.get(i))) {
+                log.warn("Skipping unsafe fallback danmu server #{}", i + 1);
+                continue;
+            }
             List<DanmuModel> list = requestFallbackServer(servers.get(i), playUrl);
             if (!list.isEmpty()) {
                 if (servers.size() > 1) {
@@ -343,6 +402,19 @@ public class DanmuAppService {
             }
         }
         return Collections.emptyList();
+    }
+
+    private boolean isConfiguredFallbackServer(String url) {
+        if (url == null) return false;
+        for (String server : effectiveFallbackServers()) {
+            String base = server == null ? "" : server.trim();
+            if (!base.isEmpty() && url.startsWith(base)) return true;
+        }
+        return false;
+    }
+
+    private boolean isConfiguredFallbackPage(String url) {
+        return isConfiguredFallbackServer(url);
     }
 
     private List<DanmuModel> requestFallbackServer(String base, String playUrl) {
@@ -517,6 +589,21 @@ public class DanmuAppService {
         urlDict = danmuService.getEpisodeUrl(platformUrlList);
         urlDict = dropSpecialEpisodes(urlDict);
 
+        if (episodeNumber != null && episodeNumber > 0) {
+            Integer requestedSeason = parseSeasonNumber(seasonNumber);
+            if (requestedSeason == null) {
+                requestedSeason = SeasonEpisodeResolver.explicitSeason(title);
+            }
+            if (requestedSeason != null && requestedSeason == 0) {
+                urlDict = resolveSpecialSeason(urlDict, title, episodeTitle);
+            } else if (requestedSeason != null && requestedSeason > 1) {
+                Map<String, List<String>> direct = findDirectEpisodeUrls(urlDict, episodeNumber);
+                if (direct != null) return direct;
+                Map<String, List<String>> resolved = resolveCrossSeason(urlDict, requestedSeason, episodeNumber);
+                if (resolved != null) return resolved;
+            }
+        }
+
         // episodeNumber == 0 means the client is addressing the work as a whole (a
         // movie has no episode ordinal), not a numbered episode. Matching the "0" key
         // against real episode keys can never succeed, so pick one source instead of
@@ -611,6 +698,135 @@ public class DanmuAppService {
         // playing episode 1's danmaku. Only a work addressed as a whole may use
         // the season map's single source.
         return wholeWork && urlDict.size() == 1 ? urlDict : new HashMap<>();
+    }
+
+    private Map<String, List<String>> findDirectEpisodeUrls(Map<String, List<String>> urlDict, int episodeNumber) {
+        if (urlDict == null || urlDict.isEmpty()) return null;
+        String wanted = String.valueOf(episodeNumber);
+        List<String> urls = new ArrayList<>();
+        for (Map.Entry<String, List<String>> entry : urlDict.entrySet()) {
+            String key = entry.getKey();
+            String normalized = normalizeEpisodeNumberKey(key);
+            int parsed = EpisodeTitleParser.extractEpisodeNumber(key);
+            if ((normalized != null && normalized.equals(wanted))
+                    || (parsed > 0 && String.valueOf(parsed).equals(wanted))) {
+                urls.addAll(entry.getValue() == null ? List.of() : entry.getValue());
+            }
+        }
+        if (urls.isEmpty()) return null;
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        out.put(wanted, urls);
+        return out;
+    }
+
+    private Map<String, List<String>> resolveCrossSeason(Map<String, List<String>> urlDict,
+                                                          int requestedSeason,
+                                                          int requestedEpisode) {
+        if (urlDict == null || urlDict.isEmpty()) return null;
+        Map<Integer, Map<String, String>> seasonData = new LinkedHashMap<>();
+        Map<String, String> current = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : urlDict.entrySet()) {
+            List<String> urls = entry.getValue();
+            if (urls == null || urls.isEmpty()) continue;
+            String selected = urls.get(0);
+            current.putIfAbsent(entry.getKey(), selected);
+        }
+        if (current.isEmpty()) return null;
+        Integer capacity = SeasonEpisodeResolver.seasonCapacities(Map.of(requestedSeason, current)).get(requestedSeason);
+        if (capacity != null && requestedEpisode > 0 && requestedEpisode <= capacity) return null;
+        seasonData.put(requestedSeason, current);
+        SeasonEpisodeResolver.CrossSeasonResolution resolution =
+                SeasonEpisodeResolver.resolveAcrossSeasons(requestedSeason, requestedEpisode, seasonData);
+        if (!resolution.mapped() || resolution.url() == null || resolution.url().isBlank()) return null;
+        Map<String, List<String>> filtered = new LinkedHashMap<>();
+        filtered.put(String.valueOf(requestedEpisode), List.of(resolution.url()));
+        log.info("Cross-season danmu resolved S{:02d}E{:02d} from S{:02d}E{:02d} trail={}",
+                requestedSeason, requestedEpisode, resolution.season(), resolution.episode(), resolution.trail());
+        return filtered;
+    }
+
+    private Map<String, List<String>> resolveSpecialSeason(Map<String, List<String>> urlDict,
+                                                            String title,
+                                                            String episodeTitle) {
+        if (urlDict == null || urlDict.isEmpty()) return urlDict;
+        Map<String, List<String>> special = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : urlDict.entrySet()) {
+            String key = entry.getKey();
+            if (SeasonEpisodeResolver.isSpecialTitle(key)
+                    || (episodeTitle != null && !episodeTitle.isBlank()
+                    && SeasonEpisodeResolver.isSpecialTitle(key + " " + episodeTitle))) {
+                special.put(key, entry.getValue());
+            }
+        }
+        if (!special.isEmpty()) return special;
+
+        Map<String, List<String>> byEpisodeTitle = matchEpisodeTitleOnly(urlDict, episodeTitle);
+        if (!byEpisodeTitle.isEmpty()) return byEpisodeTitle;
+
+        Map<String, List<String>> ordinary = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : urlDict.entrySet()) {
+            String key = entry.getKey();
+            int ordinal = EpisodeTitleParser.extractEpisodeNumber(key);
+            if (ordinal <= 0 && key != null && key.matches("\\d{1,4}")) {
+                try {
+                    ordinal = Integer.parseInt(key);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (ordinal > 0 && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                ordinary.putIfAbsent(String.valueOf(ordinal), entry.getValue());
+            }
+        }
+        if (!ordinary.isEmpty()) return ordinary;
+
+        List<String> urls = specialOrdinalUrls(urlDict, episodeTitle);
+        if (!urls.isEmpty()) {
+            Map<String, List<String>> filtered = new LinkedHashMap<>();
+            filtered.put("1", urls);
+            return filtered;
+        }
+        return Map.of();
+    }
+
+    private Map<String, List<String>> matchEpisodeTitleOnly(Map<String, List<String>> urlDict,
+                                                            String episodeTitle) {
+        String titleNorm = normalizeTitleKey(episodeTitle);
+        if (titleNorm == null || urlDict == null || urlDict.isEmpty()) return Map.of();
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : urlDict.entrySet()) {
+            String keyNorm = normalizeTitleKey(entry.getKey());
+            if (keyNorm == null) continue;
+            if (keyNorm.contains(titleNorm) || titleNorm.contains(keyNorm)) {
+                List<String> urls = entry.getValue();
+                if (urls != null && !urls.isEmpty()) {
+                    out.computeIfAbsent(entry.getKey(), k -> new ArrayList<>()).addAll(urls);
+                }
+            }
+        }
+        return out;
+    }
+
+    private List<String> specialOrdinalUrls(Map<String, List<String>> urlDict, String episodeTitle) {
+        if (urlDict == null || urlDict.isEmpty()) return List.of();
+        List<String> ordered = new ArrayList<>();
+        for (Map.Entry<String, List<String>> entry : urlDict.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || key.isBlank() || entry.getValue() == null || entry.getValue().isEmpty()) continue;
+            int parsed = EpisodeTitleParser.extractEpisodeNumber(key);
+            if (parsed > 0) continue;
+            if (key.matches("\\d{1,4}")) continue;
+            ordered.add(key);
+        }
+        if (ordered.isEmpty()) return List.of();
+        int ordinal = Math.max(1, episodeNumberFromEpisodeTitle(episodeTitle));
+        if (ordinal > ordered.size()) return List.of();
+        return new ArrayList<>(urlDict.get(ordered.get(ordinal - 1)));
+    }
+
+    private int episodeNumberFromEpisodeTitle(String episodeTitle) {
+        if (episodeTitle == null || episodeTitle.isBlank()) return 1;
+        int parsed = EpisodeTitleParser.extractEpisodeNumber(episodeTitle);
+        return parsed > 0 ? parsed : 1;
     }
 
     /**
@@ -721,7 +937,186 @@ public class DanmuAppService {
         if (urlList.isEmpty()) {
             urlList.addAll(searchByExtraSources(prepared));
         }
+        String animeMode = matchProperties.getAnimeSourceMode() == null
+                ? "auto" : matchProperties.getAnimeSourceMode().trim().toLowerCase(Locale.ROOT);
+        if (!"off".equals(animeMode)
+                && (urlList.isEmpty() || "always".equals(animeMode) || "on".equals(animeMode) || "true".equals(animeMode))) {
+            urlList.addAll(searchByAnimeSources(prepared, normalizedTvNum));
+        }
         return dedupeByDomain(urlList);
+    }
+
+    /**
+     * Anime-focused channels tried only after the general platform channels
+     * and the configured extra channels returned nothing. Each provider emits
+     * one pseudo-URL anchor; its fetcher expands that anchor into the season map.
+     */
+    private List<String> searchByAnimeSources(String name, String tvNum) {
+        if (name == null || name.isBlank()) return Collections.emptyList();
+        Integer season = parseSeasonNumber(tvNum);
+        List<String> order = animeSourceOrder();
+        Map<String, CompletableFuture<List<String>>> byKey = new LinkedHashMap<>();
+        for (String key : order) {
+            byKey.put(key, CompletableFuture.supplyAsync(() -> searchOneAnimeSource(key, name, season), danmuFetchExecutor));
+        }
+        try {
+            CompletableFuture.allOf(byKey.values().toArray(new CompletableFuture[0])).get(20, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            log.warn("Anime source search timed out or failed title={} err={}", name, String.valueOf(e));
+        }
+        List<String> out = new ArrayList<>();
+        for (String key : order) {
+            CompletableFuture<List<String>> future = byKey.get(key);
+            List<String> found = future == null ? null : future.getNow(List.of());
+            if (found != null) out = joinAnimeCandidates(out, found);
+        }
+        log.info("Anime source search done title={} candidates={}", name, out);
+        return out.stream().distinct().collect(Collectors.toList());
+    }
+
+    private List<String> joinAnimeCandidates(List<String> current, List<String> found) {
+        if (found == null || found.isEmpty()) return current;
+        List<String> merged = new ArrayList<>(current);
+        for (String candidate : found) if (!merged.contains(candidate)) merged.add(candidate);
+        return merged;
+    }
+
+    private List<String> searchOneAnimeSource(String key, String name, Integer season) {
+        try {
+            List<String> out = new ArrayList<>();
+            int hits = addAnimeSourceHit(key, name, season, out);
+            log.info("Anime source search key={} title={} hits={} candidates={}", key, name, hits, out);
+            return out;
+        } catch (Exception e) {
+            log.warn("Anime source search key={} title={} failed: {}", key, name, e.toString(), e);
+            return List.of();
+        }
+    }
+
+    private int addAnimeSourceHit(String key, String name, Integer season, List<String> out) {
+        int hits = 0;
+        switch (key) {
+            case "lanerc" -> {
+                if (lanercFetcher == null) return 0;
+                List<LanercDanmuFetcher.SearchResult> results = lanercFetcher.search(name);
+                for (LanercDanmuFetcher.SearchResult hit : results) {
+                    hits++;
+                    if (animeTitleMatches(hit.name(), name, season)) {
+                        out.add(LanercDanmuFetcher.SCHEME + hit.id());
+                        break;
+                    }
+                }
+            }
+            case "5dm" -> {
+                if (fiveDmFetcher == null) return 0;
+                List<FiveDmDanmuFetcher.SearchResult> results = fiveDmFetcher.search(name);
+                for (FiveDmDanmuFetcher.SearchResult hit : results) {
+                    hits++;
+                    if (animeTitleMatches(hit.title(), name, season)) {
+                        out.add(FiveDmDanmuFetcher.SCHEME + hit.id());
+                        break;
+                    }
+                }
+            }
+            case "animeko" -> {
+                if (animekoFetcher == null) return 0;
+                List<AnimekoDanmuFetcher.SearchResult> results = animekoFetcher.search(name);
+                for (AnimekoDanmuFetcher.SearchResult hit : results) {
+                    hits++;
+                    if (animeTitleMatches(hit.title(), name, season)
+                            || animeTitleMatches(hit.originalTitle(), name, season)) {
+                        out.add(AnimekoDanmuFetcher.SCHEME + hit.id());
+                        break;
+                    }
+                }
+            }
+            case "bahamut" -> {
+                if (bahamutFetcher == null) return 0;
+                List<BahamutDanmuFetcher.SearchResult> results = bahamutFetcher.search(name);
+                for (BahamutDanmuFetcher.SearchResult hit : results) {
+                    hits++;
+                    if (animeTitleMatches(hit.title(), name, season)) {
+                        out.add(BahamutDanmuFetcher.SCHEME + hit.videoSn());
+                        break;
+                    }
+                }
+            }
+            case "renren" -> {
+                if (renrenFetcher == null) return 0;
+                List<JsonNode> results = renrenFetcher.search(name);
+                for (JsonNode item : results) {
+                    hits++;
+                    String title = extractRenrenTitle(item);
+                    String id = item.path("id").asText(item.path("mediaId").asText(""));
+                    if (id.isBlank()) continue;
+                    if (animeTitleMatches(title, name, season)
+                            || renrenAliases(item).stream().anyMatch(alias -> animeTitleMatches(alias, name, season))) {
+                        out.add(RenrenDanmuFetcher.SCHEME + id);
+                        break;
+                    }
+                }
+            }
+            default -> {
+            }
+        }
+        return hits;
+    }
+
+    private List<String> animeSourceOrder() {
+        List<String> out = new ArrayList<>();
+        for (String configured : matchProperties.getTitleSearchSources()) {
+            if (configured == null) continue;
+            String key = configured.trim().toLowerCase(Locale.ROOT);
+            if (key.equals("lanerc") || key.equals("5dm") || key.equals("animeko")
+                    || key.equals("bahamut") || key.equals("renren")) {
+                out.add(key);
+            }
+        }
+        if (out.isEmpty()) out.addAll(List.of("lanerc", "5dm", "animeko", "bahamut", "renren"));
+        return out;
+    }
+
+    private boolean animeTitleMatches(String candidate, String query, Integer requestedSeason) {
+        if (candidate == null || candidate.isBlank() || query == null) return false;
+        String simplified = DubVersionNormalizer.displayTitle(candidate);
+        String queryDisplay = DubVersionNormalizer.displayTitle(query);
+        if (!DubVersionNormalizer.compatible(simplified, queryDisplay)) return false;
+        Integer targetSeason = requestedSeason != null ? requestedSeason : SeasonEpisodeResolver.explicitSeason(queryDisplay);
+        if (targetSeason != null && targetSeason == 0) {
+            String candidateBase = SeasonEpisodeResolver.baseTitle(simplified);
+            String queryBase = SeasonEpisodeResolver.baseTitle(queryDisplay);
+            if (!candidateBase.isEmpty() && candidateBase.equals(queryBase)) return true;
+        }
+        if (!SeasonEpisodeResolver.matchesSeason(simplified, queryDisplay, targetSeason)) return false;
+        if (targetSeason != null && targetSeason != 0) {
+            Integer candidateSeason = SeasonEpisodeResolver.explicitSeason(simplified);
+            if (candidateSeason != null && !candidateSeason.equals(targetSeason)) return false;
+            if (candidateSeason == null && targetSeason != 1) return false;
+        }
+        return true;
+    }
+
+    private static String extractRenrenTitle(JsonNode item) {
+        if (item == null) return "";
+        String title = item.path("title").asText(item.path("name").asText(item.path("alias").asText("")));
+        return title.replaceAll("<[^>]+>", "").trim();
+    }
+
+    private static List<String> renrenAliases(JsonNode item) {
+        List<String> out = new ArrayList<>();
+        if (item == null) return out;
+        JsonNode aliases = item.path("aliases");
+        if (aliases.isArray()) aliases.forEach(alias -> out.add(alias.asText("")));
+        JsonNode highlights = item.path("highlights");
+        if (highlights.isObject()) {
+            String alias = highlights.path("alias").asText("");
+            if (!alias.isBlank()) {
+                for (String part : alias.split(",")) out.add(part.replaceAll("<[^>]+>", "").trim());
+            }
+            String original = highlights.path("original_name").asText("");
+            if (!original.isBlank()) out.add(original.replaceAll("<[^>]+>", "").trim());
+        }
+        return out.stream().filter(s -> s != null && !s.isBlank()).collect(Collectors.toList());
     }
 
     /**
@@ -1421,26 +1816,18 @@ public class DanmuAppService {
      */
     private String httpPostAsString(String url, String jsonBody, Map<String, String> headers) {
         try {
-            HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
-            if (headers != null) {
-                for (Map.Entry<String, String> e : headers.entrySet()) {
-                    if (e.getKey() == null || e.getKey().isEmpty() || e.getValue() == null) continue;
-                    builder.header(e.getKey(), e.getValue());
-                }
-            }
-            HttpResponse<byte[]> resp = HTTP_CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                log.warn("HTTP POST failed, url={} status={}", url, resp.statusCode());
+            ResponseData response = sendWithSafeRedirects("POST", url, jsonBody, headers);
+            if (response == null || response.status < 200 || response.status >= 300) {
+                log.warn("HTTP POST failed, url={} status={}", safeUrlForLog(url), response == null ? 0 : response.status);
                 return null;
             }
-            byte[] body = resp.body();
-            if (body == null || body.length == 0) return null;
-            return decodeBytesAsString(body, resp.headers().firstValue(HttpHeaders.CONTENT_ENCODING).orElse(null));
+            if (response.body.length > MAX_HTTP_RESPONSE_BYTES) {
+                log.warn("HTTP POST response too large, url={}", safeUrlForLog(url));
+                return null;
+            }
+            return decodeBytesAsString(response.body, response.encoding);
         } catch (Exception e) {
-            log.warn("HTTP POST exception, url={} err={}", url, String.valueOf(e));
+            log.warn("HTTP POST exception, url={} err={}", safeUrlForLog(url), e.getClass().getSimpleName());
             return null;
         }
     }
@@ -1529,29 +1916,123 @@ public class DanmuAppService {
 
     private String httpGetAsString(String url, Map<String, String> headers) {
         try {
+            ResponseData response = sendWithSafeRedirects("GET", url, null, headers);
+            if (response == null || response.status < 200 || response.status >= 300) {
+                log.warn("HTTP GET failed, url={} status={}", safeUrlForLog(url), response == null ? 0 : response.status);
+                return null;
+            }
+            if (response.body.length > MAX_HTTP_RESPONSE_BYTES) {
+                log.warn("HTTP GET response too large, url={}", safeUrlForLog(url));
+                return null;
+            }
+            return decodeBytesAsString(response.body, response.encoding);
+        } catch (Exception e) {
+            log.warn("HTTP GET exception, url={} err={}", safeUrlForLog(url), e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /**
+     * Sends one logical request while validating every redirect hop: only
+     * public HTTP(S) targets are allowed, sensitive headers are dropped when
+     * the origin changes, and the number of hops is bounded.
+     */
+    private ResponseData sendWithSafeRedirects(String method, String initialUrl, String body, Map<String, String> headers) throws Exception {
+        URI current = URI.create(initialUrl);
+        boolean trusted = isTrustedSearchUrl(current) || isConfiguredFallbackServer(current.toString());
+        boolean originalSafe = trusted || PublicUrlGuard.isAllowedHttpUrl(current.toString());
+        if (!originalSafe) {
+            log.warn("Blocked danmu HTTP request to non-public target");
+            return null;
+        }
+        String initialHost = current.getHost();
+        String currentMethod = method;
+        String currentBody = body;
+        for (int hop = 0; hop <= MAX_HTTP_REDIRECTS; hop++) {
+            trusted = isTrustedSearchUrl(current) || isConfiguredFallbackServer(current.toString());
+            if (!trusted && !PublicUrlGuard.isAllowedHttpUrl(current.toString())) {
+                log.warn("Blocked danmu HTTP redirect to non-public target");
+                return null;
+            }
             HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .GET();
+                    .uri(current)
+                    .timeout(Duration.ofSeconds(30));
+            if ("POST".equalsIgnoreCase(currentMethod)) {
+                builder.POST(HttpRequest.BodyPublishers.ofString(currentBody == null ? "" : currentBody, StandardCharsets.UTF_8));
+            } else {
+                builder.GET();
+            }
             if (headers != null) {
+                boolean sameOrigin = current.getHost() != null && initialHost != null
+                        && current.getHost().equalsIgnoreCase(initialHost);
                 for (Map.Entry<String, String> e : headers.entrySet()) {
-                    if (e.getKey() == null || e.getKey().isEmpty()) continue;
-                    if (e.getValue() == null) continue;
+                    if (e.getKey() == null || e.getKey().isEmpty() || e.getValue() == null) continue;
+                    if (!sameOrigin && isSensitiveHeader(e.getKey())) continue;
                     builder.header(e.getKey(), e.getValue());
                 }
             }
             HttpResponse<byte[]> resp = HTTP_CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                log.warn("HTTP GET failed, url={} status={}", url, resp.statusCode());
-                return null;
+            int status = resp.statusCode();
+            if (status >= 300 && status < 400) {
+                String location = resp.headers().firstValue(HttpHeaders.LOCATION).orElse(null);
+                if (location == null || location.isBlank()) return new ResponseData(status, new byte[0], null);
+                URI next = current.resolve(location.trim());
+                if (!PublicUrlGuard.isAllowedHttpUrl(next.toString()) && !isTrustedSearchUrl(next)
+                        && !isConfiguredFallbackServer(next.toString())) {
+                    log.warn("Blocked redirect to unsafe danmu URL");
+                    return null;
+                }
+                current = next;
+                currentMethod = "GET";
+                currentBody = null;
+                continue;
             }
-            byte[] body = resp.body();
-            if (body == null || body.length == 0) return null;
-            String encoding = resp.headers().firstValue(HttpHeaders.CONTENT_ENCODING).orElse(null);
-            return decodeBytesAsString(body, encoding);
+            byte[] raw = resp.body();
+            return new ResponseData(status, raw == null ? new byte[0] : raw,
+                    resp.headers().firstValue(HttpHeaders.CONTENT_ENCODING).orElse(null));
+        }
+        log.warn("Danmu HTTP redirect limit exceeded, url={}", safeUrlForLog(initialUrl));
+        return null;
+    }
+
+    private boolean isInternalSearchUrl(URI uri) {
+        return isTrustedSearchUrl(uri);
+    }
+
+    private boolean isTrustedSearchUrl(URI uri) {
+        if (uri == null || uri.getHost() == null) return false;
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        return host.equals("frodo.douban.com") || host.equals("api.so.360kan.com")
+                || host.equals("jadeite.migu.cn") || host.equals("v3-sc.miguvideo.com")
+                || host.equals("v.qq.com") || host.equals("mesh.if.iqiyi.com")
+                || host.equals("api.dandanplay.net");
+    }
+
+    private static boolean isSensitiveHeader(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.equals("authorization") || n.equals("cookie") || n.equals("x-api-key")
+                || n.equals("x-wp-nonce") || n.equals("sec-fetch-site");
+    }
+
+    private static String safeUrlForLog(String url) {
+        if (url == null) return "";
+        try {
+            URI uri = URI.create(url);
+            return uri.getScheme() + "://" + uri.getHost() + (uri.getPath() == null ? "" : uri.getPath());
         } catch (Exception e) {
-            log.warn("HTTP GET exception, url={} err={}", url, String.valueOf(e));
-            return null;
+            return url.length() > 120 ? url.substring(0, 120) : url;
+        }
+    }
+
+    private static final class ResponseData {
+        private final int status;
+        private final byte[] body;
+        private final String encoding;
+
+        private ResponseData(int status, byte[] body, String encoding) {
+            this.status = status;
+            this.body = body;
+            this.encoding = encoding;
         }
     }
 
@@ -1629,32 +2110,70 @@ public class DanmuAppService {
      */
     boolean titleMatches(String candidateTitle, String queryName) {
         if (candidateTitle == null || queryName == null) return false;
-        String token = queryName.split(" ")[0];
+        String candidate = DubVersionNormalizer.displayTitle(candidateTitle);
+        String query = DubVersionNormalizer.displayTitle(queryName);
+        String token = query.split(" ")[0];
         if (token.isEmpty()) return false;
-        if (matchProperties.isStrictTitle()) {
-            return TitleNormalizer.matchKey(candidateTitle).startsWith(TitleNormalizer.matchKey(token));
+        Integer querySeason = SeasonEpisodeResolver.explicitSeason(query);
+        Integer candidateSeason = SeasonEpisodeResolver.explicitSeason(candidate);
+        if (querySeason != null || candidateSeason != null) {
+            int requested = querySeason == null ? 1 : querySeason;
+            if (requested == 0 && candidateSeason != 0) return false;
+            if (requested == 1 && candidateSeason != null && candidateSeason != 1) return false;
+            if (requested > 1 && candidateSeason != null && !candidateSeason.equals(requested)) return false;
+            if (requested > 1 && candidateSeason == null) return false;
         }
-        return TitleNormalizer.sameWork(candidateTitle, queryName);
+        if (!DubVersionNormalizer.compatible(candidate, query)) return false;
+        String candidateBase = SeasonEpisodeResolver.baseTitle(candidate);
+        String queryBase = SeasonEpisodeResolver.baseTitle(query);
+        if (candidateBase.isEmpty() || queryBase.isEmpty()) return false;
+        if (matchProperties.isStrictTitle()) {
+            String candidateKey = TitleNormalizer.matchKey(candidateBase);
+            String queryKey = TitleNormalizer.matchKey(queryBase);
+            return candidateKey.equals(queryKey) || candidateKey.startsWith(queryKey);
+        }
+        return TitleNormalizer.sameWork(candidate, query) || TitleNormalizer.sameWork(candidateBase, queryBase);
+    }
+
+    private Integer parseSeasonNumber(String seasonNumber) {
+        if (seasonNumber == null || seasonNumber.isBlank()) return null;
+        String raw = seasonNumber.trim();
+        if (raw.matches("(?i)S\\d{1,2}|Season\\s*\\d{1,2}")) {
+            Matcher matcher = Pattern.compile("\\d+").matcher(raw);
+            return matcher.find() ? Integer.parseInt(matcher.group()) : null;
+        }
+        try {
+            return Integer.parseInt(raw);
+        } catch (Exception ignored) {
+        }
+        if (raw.matches("[零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾]+")) {
+            int value = SeasonEpisodeResolver.parseNumber(raw);
+            return value >= 0 ? value : null;
+        }
+        return null;
     }
 
     private String normalizeSeasonNumber(String seasonNumber) {
         if (seasonNumber == null || seasonNumber.isEmpty()) return "一";
-        try {
-            int n = Integer.parseInt(seasonNumber);
-            String cn = arabicToChinese(n);
-            return cn == null ? seasonNumber : cn;
-        } catch (Exception e) {
-            return seasonNumber;
+        Integer parsed = parseSeasonNumber(seasonNumber);
+        if (parsed != null) {
+            String cn = arabicToChinese(parsed);
+            return cn == null ? String.valueOf(parsed) : cn;
         }
+        return seasonNumber;
     }
 
     private String extractSeasonFromTitle(String title, String name) {
         if (title == null) return "一";
+        Integer season = SeasonEpisodeResolver.explicitSeason(title);
+        if (season != null) {
+            if (season == 0) return "零";
+            String cn = arabicToChinese(season);
+            return cn == null ? String.valueOf(season) : cn;
+        }
         Matcher m = Pattern.compile("第(.*?)季").matcher(title);
         String s = null;
-        if (m.find()) {
-            s = m.group(1);
-        }
+        if (m.find()) s = m.group(1);
         if (s == null) {
             Matcher m2 = Pattern.compile(Pattern.quote(name) + "(\\d+)").matcher(title);
             if (m2.find()) s = m2.group(1);
@@ -1735,6 +2254,12 @@ public class DanmuAppService {
         if (u.contains("sohu.com")) return 5;
         if (u.contains("miguvideo.com") || u.contains("migu.cn")) return 6;
         if (u.startsWith(DandanDanmuFetcher.SCHEME)) return 7;
+        if (u.startsWith(DandanPlayOfficialDanmuFetcher.SCHEME)) return 7;
+        if (u.startsWith(LanercDanmuFetcher.SCHEME)) return 8;
+        if (u.startsWith(FiveDmDanmuFetcher.SCHEME)) return 8;
+        if (u.startsWith(AnimekoDanmuFetcher.SCHEME)) return 8;
+        if (u.startsWith(BahamutDanmuFetcher.SCHEME)) return 8;
+        if (u.startsWith(RenrenDanmuFetcher.SCHEME)) return 8;
         return 10;
     }
 
@@ -1750,6 +2275,11 @@ public class DanmuAppService {
             case "bilibili", "bili" -> lowerUrl.contains("bilibili.com");
             case "mgtv", "mango" -> lowerUrl.contains("mgtv.com");
             case "dandan", "dandanplay" -> lowerUrl.startsWith(DandanDanmuFetcher.SCHEME);
+            case "5dm" -> lowerUrl.startsWith(FiveDmDanmuFetcher.SCHEME);
+            case "lanerc" -> lowerUrl.startsWith(LanercDanmuFetcher.SCHEME);
+            case "animeko" -> lowerUrl.startsWith(AnimekoDanmuFetcher.SCHEME);
+            case "bahamut" -> lowerUrl.startsWith(BahamutDanmuFetcher.SCHEME);
+            case "renren" -> lowerUrl.startsWith(RenrenDanmuFetcher.SCHEME);
             case "" -> false;
             default -> lowerUrl.contains(key.trim().toLowerCase());
         };

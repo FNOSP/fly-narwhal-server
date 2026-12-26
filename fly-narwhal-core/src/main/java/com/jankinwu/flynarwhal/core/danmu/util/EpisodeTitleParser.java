@@ -22,6 +22,12 @@ public final class EpisodeTitleParser {
     private static final Pattern BARE_EPISODE = Pattern.compile("(?:第)?(\\d{1,4})\\s*[集话期话]");
     /** A trailing ordinal, e.g. 剧名 1 or 剧名 - 05. */
     private static final Pattern TRAILING_NUMBER = Pattern.compile("(?<![\\d])(\\d{1,4})\\s*$");
+    /** EP01/E01 forms (also matched inside S01E07). */
+    private static final Pattern PREFIXED_EPISODE = Pattern.compile("(?i)(?<![A-Za-z])(?:EP(?:ISODE)?|E)[\\s._-]?(\\d{1,4})(?!\\d)");
+    /** Canonical upstream number strategy C: 《剧名》01开始, 剧名_32, 剧名.32, 剧名-32. */
+    private static final Pattern CONTEXT_EPISODE = Pattern.compile("(?:^|[\\s》」』）)】\\]_.-])(?:第)?(\\d{1,4})(?:话|集|\\s|$|(?![季期部])[\\u4e00-\\u9fa5])");
+    /** 季号 alone is not an episode ordinal. */
+    private static final Pattern SEASON_ONLY = Pattern.compile("^\\s*(?:第\\s*[0-9零一二三四五六七八九十百]+\\s*季|S\\d{1,2})\\s*$", Pattern.CASE_INSENSITIVE);
 
     private EpisodeTitleParser() {
     }
@@ -46,12 +52,42 @@ public final class EpisodeTitleParser {
             if (n > 0) return n;
         }
 
+        if (SEASON_ONLY.matcher(title).matches()) return -1;
+
+        Matcher prefixed = PREFIXED_EPISODE.matcher(title);
+        if (prefixed.find()) {
+            int n = Integer.parseInt(prefixed.group(1));
+            if (n > 0) return n;
+        }
+
+        Matcher contextual = CONTEXT_EPISODE.matcher(title);
+        while (contextual.find()) {
+            int n = Integer.parseInt(contextual.group(1));
+            if (n > 0 && !looksLikeDateOrVersion(title, contextual.start(1), contextual.end(1))) return n;
+        }
+
         Matcher trailing = TRAILING_NUMBER.matcher(title.trim());
         if (trailing.find()) {
+            if (looksLikeDateOrVersion(title, trailing.start(1), trailing.end(1))) return -1;
             int n = Integer.parseInt(trailing.group(1));
             if (n > 0) return n;
         }
         return -1;
+    }
+
+    /**
+     * Rejects the trailing number of version/date forms such as Show.5.1
+     * and 2024-01, while still accepting 剧名_32 / 剧名.32 / 剧名-32.
+     */
+    private static boolean looksLikeDateOrVersion(String title, int start, int end) {
+        String before = start > 0 ? title.substring(0, start) : "";
+        if (before.matches(".*\\d\\.\\d*$") || before.matches(".*\\d[-/]$")) {
+            return true;
+        }
+        String after = end < title.length() ? title.substring(end) : "";
+        if (after.matches("^\\.\\d+.*")) return true;
+        if (after.matches("^[-/]\\d{1,2}(?:$|[^\\d]).*")) return true;
+        return false;
     }
 
     /** 一 → 1, 十 → 10, 十二 → 12, 二十一 → 21, 一百零二 → 102. */

@@ -63,10 +63,19 @@ public class DanmuSseService {
             return emitter;
         }
 
-        CompletableFuture<String> shared = inFlight.computeIfAbsent(requestKey, k ->
-                CompletableFuture.supplyAsync(() -> fetchAndPersistCanonicalJson(doubanId, title, seasonNumber, episodeNumber, season, url, guid, parentGuid, episodeTitle, requestKey), SSE_EXECUTOR)
-                        .whenComplete((r, ex) -> inFlight.remove(k))
-        );
+        CompletableFuture<String> shared = inFlight.computeIfAbsent(requestKey, k -> {
+            CompletableFuture<String> future = new CompletableFuture<>();
+            CompletableFuture.runAsync(() -> {
+                try {
+                    future.complete(fetchAndPersistCanonicalJson(doubanId, title, seasonNumber,
+                            episodeNumber, season, url, guid, parentGuid, episodeTitle, requestKey));
+                } catch (Throwable ex) {
+                    future.completeExceptionally(ex);
+                }
+            }, SSE_EXECUTOR);
+            return future;
+        });
+        shared.whenComplete((r, ex) -> inFlight.remove(requestKey, shared));
 
         shared.whenCompleteAsync((canonicalJson, ex) -> {
             if (ex != null) {
