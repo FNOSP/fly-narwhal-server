@@ -41,7 +41,7 @@ public class SeasonPreviewPolicyService {
         }
         synchronized (this) {
             if (!schemaReady) {
-                // Older installations may already have recorded version 2.1.2 or later,
+                // Installations may already have recorded version 2.2.0 or later,
                 // so their version-based migration runner will not replay 213.
                 jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS SEASON_PREVIEW_POLICY (" +
                         "season_guid VARCHAR(255) NOT NULL PRIMARY KEY, " +

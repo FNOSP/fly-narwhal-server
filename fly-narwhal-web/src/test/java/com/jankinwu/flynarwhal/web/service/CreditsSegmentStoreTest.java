@@ -91,7 +91,7 @@ class CreditsSegmentStoreTest {
     @Test
     void migrationIsRepeatableOnExistingDatabase() throws Exception {
         try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:credits_migration;DB_CLOSE_DELAY=-1")) {
-            ClassPathResource script = new ClassPathResource("sql/2.1.2/214_multiple_credits.sql");
+            ClassPathResource script = new ClassPathResource("sql/2.2.0/214_multiple_credits.sql");
             ScriptUtils.executeSqlScript(connection, script);
             ScriptUtils.executeSqlScript(connection, script);
             try (var statement = connection.createStatement()) {
