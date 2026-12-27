@@ -15,9 +15,9 @@ const api = useAdminApi()
 const semiTheme = computed(() => ({
     algorithm: isDark.value ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
-        colorPrimary: isDark.value ? '#0A84FF' : '#007AFF',
-        colorBgBase: isDark.value ? '#1C1C1E' : '#FFFFFF',
-        colorTextBase: isDark.value ? '#F5F5F7' : '#1D1D1F',
+        colorPrimary: isDark.value ? '#d6fc75' : '#30601e',
+        colorBgBase: isDark.value ? '#141c21' : '#fffef8',
+        colorTextBase: isDark.value ? '#f1f5f4' : '#1a211e',
         borderRadius: 12,
         controlHeight: 40,
         fontSize: 14,
@@ -160,25 +160,28 @@ async function submitCreate() {
 }
 
 async function copyOnce() {
-    if (onceCopied.value) return
-    // HTTP deployments on a LAN have no secure context, so navigator.clipboard
-    // is absent; fall back to the legacy selection copy path instead of
-    // silently failing.
+    if (!onceCopied.value) onceCopied.value = await copyText(onceCode.value)
+}
+
+const copiedServerUrl = ref('')
+
+async function copyServerUrl(url) {
+    copiedServerUrl.value = await copyText(url) ? url : ''
+}
+
+async function copyText(text) {
+    actionError.value = ''
     if (navigator.clipboard && window.isSecureContext) {
         try {
-            await navigator.clipboard.writeText(onceCode.value)
-            onceCopied.value = true
-            return
-        } catch (e) {
-            // fall through to the legacy path
+            await navigator.clipboard.writeText(text)
+            return true
+        } catch {
+            // LAN deployments may need the fallback even in a secure context.
         }
     }
-    if (legacyCopy(onceCode.value)) {
-        onceCopied.value = true
-    } else {
-        onceCopied.value = false
-        actionError.value = t.value.admin.copyFailed
-    }
+    if (legacyCopy(text)) return true
+    actionError.value = t.value.admin.copyFailed
+    return false
 }
 
 function legacyCopy(text) {
@@ -224,30 +227,34 @@ function confirmDisableLegacy() {
 </script>
 
 <template>
-    <div class="adpage">
-        <header class="adpage__bar shell">
-            <a class="adpage__back" href="#top">
+    <div class="adpage subpage">
+        <header class="subpage__bar shell">
+            <a class="subpage__back" href="#top">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M19 12H5M11 18l-6-6 6-6" />
                 </svg>
                 {{ t.common.backHome }}
             </a>
-            <div class="adpage__actions">
-                <span class="adpage__crumb">{{ t.admin.crumb }}</span>
+            <div class="subpage__actions">
+                <span class="subpage__crumb">{{ t.admin.crumb }}</span>
                 <LocaleToggle />
                 <ThemeToggle />
             </div>
         </header>
 
-        <main class="shell adpage__main">
-            <div class="adpage__head">
+        <main class="shell subpage__main">
+            <div class="subpage__head">
                 <p class="eyebrow">{{ t.admin.eyebrow }}</p>
-                <h1 class="adpage__title">{{ t.admin.title }}</h1>
-                <p class="adpage__lede">{{ t.admin.lede }}</p>
+                <h1 class="subpage__title">{{ t.admin.title }}</h1>
+                <p class="subpage__lede">{{ t.admin.lede }}</p>
             </div>
 
             <!-- Gate: not opened through the gateway, or not an admin -->
             <section v-if="sessionError" class="adpage__gate">
+                <svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <rect x="4" y="10" width="16" height="12" rx="3" />
+                    <path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v4" />
+                </svg>
                 <p class="adpage__gate-text">
                     {{ sessionError.kind === 'not-admin' ? t.admin.notAdmin : t.admin.notGateway }}
                 </p>
@@ -272,6 +279,19 @@ function confirmDisableLegacy() {
                         <input ref="legacyCheckbox" type="checkbox" :checked="overview.legacyAuthEnabled" @change="toggleLegacy" />
                         <span>{{ t.admin.legacyToggle }}</span>
                     </label>
+                </section>
+
+                <section v-if="overview?.clientServerUrls?.length" class="adpage__panel">
+                    <div class="adpage__panel-head">
+                        <h2>{{ t.admin.clientServerUrls }}</h2>
+                    </div>
+                    <div v-for="url in overview.clientServerUrls" :key="url" class="adpage__server-url">
+                        <input type="text" readonly :value="url" :aria-label="t.admin.clientServerUrls"
+                            @focus="$event.target.select()" />
+                        <button class="btn" type="button" @click="copyServerUrl(url)">
+                            {{ copiedServerUrl === url ? t.authCode.copied : t.authCode.copy }}
+                        </button>
+                    </div>
                 </section>
 
                 <div class="adpage__tabs">
@@ -536,56 +556,7 @@ function confirmDisableLegacy() {
 </template>
 
 <style scoped>
-.adpage {
-    min-height: 100vh;
-}
 
-.adpage__bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 18px;
-}
-
-.adpage__back {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13.5px;
-    color: var(--ink-muted);
-}
-
-.adpage__back:hover {
-    color: var(--ink);
-}
-
-.adpage__actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.adpage__crumb {
-    font-size: 12.5px;
-    color: var(--ink-muted);
-}
-
-.adpage__main {
-    padding: 34px 0 80px;
-}
-
-.adpage__title {
-    font-size: 30px;
-    font-weight: 700;
-    margin: 6px 0 10px;
-}
-
-.adpage__lede {
-    color: var(--ink-muted);
-    font-size: 14px;
-    line-height: 1.7;
-    max-width: 720px;
-}
 
 .adpage__gate {
     margin-top: 30px;
@@ -611,8 +582,26 @@ function confirmDisableLegacy() {
     padding: 12px 16px;
     border-radius: var(--radius-sm);
     background: rgba(255, 59, 48, 0.1);
-    color: #d70015;
+    color: var(--danger-ink);
     font-size: 13.5px;
+}
+
+.adpage__server-url {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-block: 8px;
+}
+
+.adpage__server-url input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    padding: 8px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 8px;
 }
 
 .adpage__overview {
@@ -639,7 +628,7 @@ function confirmDisableLegacy() {
 }
 
 .adpage__stat--warn .adpage__stat-num {
-    color: #c93400;
+    color: var(--warning-ink);
 }
 
 .adpage__stat-label {
@@ -673,9 +662,9 @@ function confirmDisableLegacy() {
 }
 
 .adpage__tabs button.active {
-    background: var(--brand);
-    border-color: var(--brand);
-    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on);
 }
 
 .adpage__panel {
@@ -708,6 +697,8 @@ function confirmDisableLegacy() {
 }
 
 .adpage__table {
+    min-width: 820px;
+    overflow-wrap: normal;
     width: 100%;
     border-collapse: collapse;
     font-size: 13px;
@@ -742,17 +733,17 @@ function confirmDisableLegacy() {
 
 .adpage__badge--rw {
     background: var(--brand-tint);
-    color: var(--brand-deep);
+    color: var(--accent);
 }
 
 .adpage__badge--ro {
     background: rgba(255, 149, 0, 0.14);
-    color: #c93400;
+    color: var(--warning-ink);
 }
 
 .adpage__badge--legacy {
     background: rgba(255, 59, 48, 0.12);
-    color: #d70015;
+    color: var(--danger-ink);
 }
 
 .adpage__row--warn td {
@@ -779,12 +770,12 @@ function confirmDisableLegacy() {
 }
 
 .adpage__danger {
-    color: #d70015;
+    color: var(--danger-ink);
 }
 
 .adpage__danger-btn {
-    background: #d70015;
-    border-color: #d70015;
+    background: #c12232;
+    border-color: #c12232;
     color: #fff;
 }
 
@@ -813,7 +804,7 @@ function confirmDisableLegacy() {
 }
 
 .adpage__field input:focus {
-    border-color: var(--brand);
+    border-color: var(--accent);
 }
 
 .adpage__field :deep(.adpage__select.semi-select) {
@@ -829,7 +820,7 @@ function confirmDisableLegacy() {
 .adpage__field :deep(.adpage__select.semi-select:hover),
 .adpage__field :deep(.adpage__select.semi-select-focus),
 .adpage__field :deep(.adpage__select.semi-select-open) {
-    border-color: var(--brand);
+    border-color: var(--accent);
 }
 
 :global([data-theme="dark"] .adpage__select-dropdown) {
@@ -856,7 +847,7 @@ function confirmDisableLegacy() {
 }
 
 :global([data-theme="dark"] .adpage__select-dropdown .semi-select-option-selected .semi-select-option-icon) {
-    color: var(--brand);
+    color: var(--accent);
 }
 
 .adpage__form-actions {

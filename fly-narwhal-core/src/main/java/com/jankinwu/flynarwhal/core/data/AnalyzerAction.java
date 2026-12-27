@@ -4,5 +4,7 @@ public enum AnalyzerAction {
     DEFAULT,
     CHAPTER,
     CHROMAPRINT,
-    BLACK_FRAME
+    BLACK_FRAME,
+    COMBINED,
+    CREDITS_DERIVED
 }

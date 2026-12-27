@@ -12,6 +12,14 @@ import java.util.List;
 @Slf4j
 public class AnalyzerFactory {
 
+    /** Probe before any existing results are cleared; inconclusive checks remain retryable. */
+    public void verifyCapabilities(SmartSkipConfig config) {
+        FFmpegWrapper.isFfmpegAvailable();
+        if (config.isScanIntroduction() || config.isScanCredits() || config.isScanRecap()) {
+            FFmpegWrapper.isChromaprintMuxerAvailable();
+        }
+    }
+
     /**
      * Build the analyzer pipeline for one analysis job. All analyzers share the
      * caller's SmartSkipConfig and a single FFmpegWrapper, so per-file probes and
@@ -21,6 +29,10 @@ public class AnalyzerFactory {
                                                    AnalyzerAction action, SmartSkipConfig config,
                                                    FFmpegWrapper ffmpegWrapper, SegmentHelper segmentHelper) {
         List<MediaFileAnalyzer> analyzers = new ArrayList<>();
+        if (mode == AnalysisMode.CREDITS && action == AnalyzerAction.DEFAULT
+                && config.isUseNewCreditsBlackFrameAnalyzer() && !config.isUseAlternativeBlackFrameAnalyzer()) {
+            return List.of(new CreditsPass(ffmpegWrapper, segmentHelper, config));
+        }
 
         boolean ffmpegValid = FFmpegWrapper.isFfmpegAvailable();
         boolean chromaprintValid = ffmpegValid && FFmpegWrapper.isChromaprintMuxerAvailable();

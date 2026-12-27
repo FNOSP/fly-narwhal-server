@@ -25,7 +25,7 @@ import AdminPage from './components/admin/AdminPage.vue'
 import SiteFooter from './components/SiteFooter.vue'
 import { useRelease } from './composables/useRelease'
 
-const { loading, tag, releaseUrl, platformGroups, versionLabel, publishedLabel, osRules } = useRelease()
+const { loading, tag, releaseUrl, platformGroups, versionLabel, publishedLabel, osRules, proxyPrefix, setProxyPrefix } = useRelease()
 
 // The old one-shot bootstrap code is gone; "获取授权码" now opens the admin
 // page (same SPA) where per-client codes are created.
@@ -116,7 +116,7 @@ function scrollToDownload() {
     <template v-else>
         <SiteNav :solid="navSolid" :progress="docProgress" @download="scrollToDownload" @auth="openAdmin" />
 
-        <main>
+        <main class="landing cinema">
             <HeroSection :version-label="versionLabel" @download="scrollToDownload" @auth="openAdmin" />
             <RenewSection />
             <ScreenshotSection />
@@ -128,15 +128,19 @@ function scrollToDownload() {
             <MoreFeaturesSection />
             <SecuritySection />
             <ServerSection />
-            <PlatformsSection />
-            <DownloadSection
-                :platform-groups="platformGroups"
-                :loading="loading"
-                :tag="tag"
-                :published-label="publishedLabel"
-                :release-url="releaseUrl"
-                :os-rules="osRules"
-            />
+            <div class="distribution">
+                <PlatformsSection />
+                <DownloadSection
+                    :platform-groups="platformGroups"
+                    :loading="loading"
+                    :tag="tag"
+                    :published-label="publishedLabel"
+                    :release-url="releaseUrl"
+                    :os-rules="osRules"
+                    :proxy-prefix="proxyPrefix"
+                    @update:proxy-prefix="setProxyPrefix"
+                />
+            </div>
             <ChangelogSection />
             <FaqSection />
             <CtaSection @download="scrollToDownload" @auth="openAdmin" />

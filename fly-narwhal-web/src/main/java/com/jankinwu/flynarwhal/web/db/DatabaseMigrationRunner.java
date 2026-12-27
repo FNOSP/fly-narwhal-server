@@ -55,9 +55,8 @@ public class DatabaseMigrationRunner implements ApplicationRunner {
             if (compareVersions(version, dbVersion) <= 0) {
                 continue;
             }
-            if (compareVersions(version, appVersion) > 0) {
-                break;
-            }
+            // Bundled migrations define the schema version independently of the
+            // release label. Never record a target whose scripts were not applied.
 
             try {
                 applyVersionScripts(version, scriptsByVersion.get(version));

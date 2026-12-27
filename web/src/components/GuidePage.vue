@@ -20,11 +20,22 @@ const chapters = computed(() => {
     ]
 })
 
+function revealFocusedLink({ target }) {
+    if (target.matches('a:focus-visible')) {
+        target.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    }
+}
+
 // In-page TOC must NOT use hash anchors: any hash that isn't `#/guide` makes
 // App.vue's routeFromHash() fall back to the landing page. Scroll via JS and
 // leave the hash untouched.
 function scrollToChapter(id) {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const chapter = document.getElementById(id)
+    chapter?.focus({ preventScroll: true })
+    chapter?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+    })
 }
 
 // A point may be a plain string, or { text, linkLabel, href, download } to
@@ -43,39 +54,39 @@ function linkPointParts(p) {
 </script>
 
 <template>
-    <div class="gpage">
-        <header class="gpage__bar shell">
-            <a class="gpage__back" href="#top">
+    <div class="gpage subpage">
+        <nav class="subpage__bar shell" :aria-label="t.guide.backHome">
+            <a class="subpage__back" href="#top">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M19 12H5M11 18l-6-6 6-6" />
                 </svg>
                 {{ t.guide.backHome }}
             </a>
-            <div class="gpage__actions">
-                <span class="gpage__crumb">{{ t.guide.crumb }}</span>
+            <div class="subpage__actions">
+                <span class="subpage__crumb">{{ t.guide.crumb }}</span>
                 <LocaleToggle />
                 <ThemeToggle />
             </div>
-        </header>
+        </nav>
 
-        <main class="shell gpage__main">
-            <div class="gpage__head">
+        <main class="shell subpage__main" @focusin="revealFocusedLink">
+            <div class="subpage__head">
                 <p class="eyebrow">{{ t.guide.eyebrow }}</p>
-                <h1 class="gpage__title">{{ t.guide.title }}</h1>
-                <p class="gpage__lede">
+                <h1 class="subpage__title">{{ t.guide.title }}</h1>
+                <p class="subpage__lede">
                     {{ t.guide.lede }}
                 </p>
             </div>
 
             <nav class="gpage__toc" :aria-label="t.guide.tocAria">
                 <button
-                    v-for="c in chapters"
+                    v-for="(c, index) in chapters"
                     :key="c.id"
                     type="button"
                     class="gpage__toc-chip"
                     @click="scrollToChapter(c.id)"
                 >
-                    {{ c.toc }}
+                    <span aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span> {{ c.toc }}
                 </button>
             </nav>
 
@@ -83,8 +94,8 @@ function linkPointParts(p) {
                 <section
                     v-for="(c, i) in chapters"
                     :id="c.id"
+                    tabindex="-1"
                     :key="c.id"
-                    v-reveal="i * 80"
                     class="gpage__chapter"
                 >
                     <header class="gpage__chapter-head">
@@ -152,79 +163,7 @@ function linkPointParts(p) {
 </template>
 
 <style scoped>
-.gpage {
-    min-height: 100svh;
-    background: var(--bg);
-}
 
-/* ---------- top bar (mirrors TimelinePage chrome) ---------- */
-
-.gpage__bar {
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    height: var(--nav-h);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--chrome-glass);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    border-bottom: 1px solid var(--hairline);
-}
-
-.gpage__actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.gpage__back {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink-soft);
-    transition: color 0.2s var(--ease);
-}
-
-.gpage__back:hover {
-    color: var(--brand);
-}
-
-.gpage__crumb {
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--ink-muted);
-}
-
-/* ---------- head + TOC ---------- */
-
-.gpage__main {
-    padding: clamp(56px, 8vw, 96px) 24px clamp(60px, 8vw, 96px);
-}
-
-.gpage__head {
-    text-align: center;
-    max-width: 640px;
-    margin: 0 auto clamp(28px, 4vw, 40px);
-}
-
-.gpage__title {
-    font-size: clamp(30px, 4.6vw, 52px);
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.14;
-}
-
-.gpage__lede {
-    margin-top: 16px;
-    font-size: clamp(15px, 1.6vw, 18px);
-    line-height: 1.7;
-    color: var(--ink-muted);
-}
 
 .gpage__toc {
     display: flex;
@@ -247,7 +186,7 @@ function linkPointParts(p) {
 }
 
 .gpage__toc-chip:hover {
-    color: var(--brand-deep);
+    color: var(--accent);
     background: var(--brand-tint);
     border-color: transparent;
 }
@@ -267,8 +206,7 @@ function linkPointParts(p) {
     border: 1px solid var(--hairline);
     box-shadow: var(--shadow-sm);
     overflow: hidden;
-    /* Sticky bar offset so TOC scrolling lands below it. */
-    scroll-margin-top: calc(var(--nav-h) + 20px);
+    scroll-margin-top: 12px;
 }
 
 .gpage__chapter-head {
@@ -277,7 +215,7 @@ function linkPointParts(p) {
     gap: 16px;
     padding: 24px clamp(20px, 3vw, 30px);
     border-bottom: 1px solid var(--hairline);
-    background: linear-gradient(180deg, var(--brand-wash), transparent);
+    background: var(--surface);
 }
 
 .gpage__chapter-num {
@@ -286,7 +224,7 @@ function linkPointParts(p) {
     font-weight: 700;
     letter-spacing: 0.02em;
     line-height: 1.2;
-    color: var(--brand);
+    color: var(--accent);
     font-variant-numeric: tabular-nums;
 }
 
@@ -320,14 +258,14 @@ function linkPointParts(p) {
     padding: 8px 14px;
     border-radius: var(--radius-md);
     background: var(--brand-wash);
-    color: var(--brand-deep);
+    color: var(--accent);
     font-size: 13.5px;
     font-weight: 600;
 }
 
 .gpage__prereq svg {
     flex: none;
-    color: var(--brand);
+    color: var(--accent);
 }
 
 /* ---------- numbered steps ---------- */
@@ -359,7 +297,7 @@ function linkPointParts(p) {
     margin-top: 1px;
     border-radius: 50%;
     background: var(--brand-tint);
-    color: var(--brand-deep);
+    color: var(--accent);
     font-size: 13px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -402,7 +340,7 @@ function linkPointParts(p) {
     width: 4px;
     height: 15px;
     border-radius: 2px;
-    background: var(--brand);
+    background: var(--accent);
 }
 
 .gpage__points {
@@ -427,12 +365,12 @@ function linkPointParts(p) {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--brand);
+    background: var(--accent);
     opacity: 0.55;
 }
 
 .gpage__point-link {
-    color: var(--brand-deep);
+    color: var(--accent);
     font-weight: 600;
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -440,7 +378,7 @@ function linkPointParts(p) {
 }
 
 .gpage__point-link:hover {
-    color: var(--brand);
+    color: var(--accent);
 }
 
 /* ---------- tips ---------- */
@@ -465,7 +403,7 @@ function linkPointParts(p) {
 .gpage__tip svg {
     flex: none;
     margin-top: 3px;
-    color: var(--brand);
+    color: var(--accent);
 }
 
 /* ---------- foot ---------- */
@@ -496,7 +434,6 @@ function linkPointParts(p) {
 
 @media (prefers-reduced-motion: reduce) {
     .gpage__toc-chip,
-    .gpage__back,
     .gpage__point-link {
         transition: none;
     }

@@ -86,6 +86,13 @@ public class DanmuMatchProperties {
     private List<String> titleSearchSources = new ArrayList<>();
 
     /**
+     * Controls anime-only source search: auto (try when general sources empty),
+     * always (append configured anime sources even when general sources exist),
+     * or off.
+     */
+    private String animeSourceMode = "auto";
+
+    /**
      * Regexes that mark an episode entry as not a real episode — previews,
      * recaps, behind-the-scenes and variety-show extras. Matching entries are
      * dropped before the episode map is used, because they carry ordinals of
@@ -97,6 +104,18 @@ public class DanmuMatchProperties {
     public DanmuMatchProperties() {
     }
 
+    /** Compatibility constructor used by tests and older callers. */
+    public DanmuMatchProperties(
+            String platformOrder,
+            String titleMapping,
+            String noisePatterns,
+            boolean strictTitle,
+            String titleSearchSources,
+            String episodeTitleFilter
+    ) {
+        this(platformOrder, titleMapping, noisePatterns, strictTitle, titleSearchSources, episodeTitleFilter, "");
+    }
+
     @Autowired
     public DanmuMatchProperties(
             @Value("${danmu.match.platform-order:}") String platformOrder,
@@ -104,7 +123,8 @@ public class DanmuMatchProperties {
             @Value("${danmu.match.noise-patterns:}") String noisePatterns,
             @Value("${danmu.match.strict-title:false}") boolean strictTitle,
             @Value("${danmu.match.title-search-sources:}") String titleSearchSources,
-            @Value("${danmu.match.episode-title-filter:#{null}}") String episodeTitleFilter
+            @Value("${danmu.match.episode-title-filter:#{null}}") String episodeTitleFilter,
+            @Value("${danmu.match.anime-sources:auto}") String animeSourceMode
     ) {
         this.platformOrder = split(platformOrder, ",");
         this.titleMapping = split(titleMapping, ";");
@@ -114,6 +134,7 @@ public class DanmuMatchProperties {
         }
         this.strictTitle = strictTitle;
         this.titleSearchSources = split(titleSearchSources, ",");
+        this.animeSourceMode = animeSourceMode;
         if (episodeTitleFilter != null) {
             this.episodeTitleFilter = split(episodeTitleFilter, "|");
         }

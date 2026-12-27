@@ -135,6 +135,9 @@ danmu:
     # Each answers with that platform's episode-1 page, which the platform
     # fetcher then expands into the season.
     title-search-sources: ${DANMU_MATCH_TITLE_SEARCH_SOURCES:migu}
+    # Additional anime sources appended after general channels: auto (only
+    # when Douban/360/dandan/extra returned nothing), always, or off.
+    anime-sources: ${DANMU_MATCH_ANIME_SOURCES:auto}
     # Regexes marking an episode-list entry as a preview/extra rather than a
     # real episode, "|"-separated; matching entries are dropped before the
     # client's episode number is resolved against them. Empty disables.
@@ -144,6 +147,14 @@ danmu:
     # "?url=<play page>&ac=dm" contract (e.g. https://api.danmu.icu), queried
     # only when every direct source returned nothing. Empty = disabled.
     fallback-server: ${DANMU_SOURCE_FALLBACK_SERVER:}
+    # Anime-focused source endpoints. Empty uses upstream defaults; values
+    # stay configurable so deployments can point at a private mirror/node.
+    lanerc:
+      host: ${DANMU_SOURCE_LANERC_HOST:}
+    "5dm":
+      base-url: ${DANMU_SOURCE_5DM_BASE_URL:}
+    animeko:
+      mirror: ${DANMU_SOURCE_ANIMEKO_MIRROR:}
     dandan:
       # Dandanplay via a public ddp relay ("{base}?path=<urlencoded /v2/...>"),
       # the relay holds the open-platform credentials. Searched as an auxiliary

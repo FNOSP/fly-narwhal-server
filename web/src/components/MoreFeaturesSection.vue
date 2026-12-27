@@ -1,323 +1,37 @@
 <script setup>
-import { computed } from 'vue'
 import { useI18n } from '../composables/useI18n'
 
 const { t } = useI18n()
-
-// Bento grid of the "功能更完整" items from the client README. Two cards carry
-// small built-in visuals; the rest stay typographic so the grid breathes.
-// `key`/`span`/`visual` are structural; title/desc come from the catalog by
-// position (the arrays are 1:1 and never reordered at runtime).
-const layout = [
-    { key: 'folder', span: 'span3', visual: 'tree' },
-    { key: 'livetv', span: 'span3 dark', visual: 'live' },
-    { key: 'pan', span: 'span2' },
-    { key: 'mediainfo', span: 'span2', visual: 'spec' },
-    { key: 'strm', span: 'span2' },
-    { key: 'detail', span: 'span2' },
-    { key: 'advanced', span: 'span2' },
-    { key: 'audio', span: 'span2' },
+const groups = [
+    [0, 1, 2, 4],
+    [3, 5, 6, 7],
 ]
-
-const items = computed(() =>
-    t.value.more.items.map((it, i) => ({ ...layout[i], ...it })),
-)
-
-// Decorative mock data inside aria-hidden visuals — real-world titles,
-// filenames and media specs, deliberately not localized.
-const tree = [
-    { name: '电影', depth: 0, dir: true },
-    { name: '星际穿越.2014.4K.HDR.mkv', depth: 1, dir: false },
-    { name: '剧集', depth: 0, dir: true },
-    { name: '三体 (2023)', depth: 1, dir: true },
-    { name: 'S01E01 · 科学边界.mkv', depth: 2, dir: false },
-]
-
-const specs = [
-    { k: 'VIDEO', v: 'HEVC · 4K · 62 Mbps' },
-    { k: 'AUDIO', v: 'TrueHD 7.1 · zh' },
-    { k: 'SUBS', v: 'PGS · ASS · SRT' },
+const icons = [
+    'M2 19V5h7l3 3h10v11zM2 11h20',
+    'M3 6h18v13H3zM8 3l4 3 4-3M10 10l5 2.5-5 2.5z',
+    'M6 18a5 5 0 010-10 6.5 6.5 0 0112 2 4 4 0 010 8zM10 10l5 2.5-5 2.5z',
+    'M3 4h18v16H3zM7 8h10M7 12h4M7 16h6',
+    'M10 14l4-4M8 11l-3 3a4 4 0 005 6l4-4M16 13l3-3a4 4 0 00-5-6l-4 4',
+    'M2 13h4l3-8 5 14 3-9 2 3h3',
+    'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z',
+    'M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12',
 ]
 </script>
-
 <template>
-    <section id="more" class="more">
-        <div class="shell">
-            <div class="section-head more__head">
-                <p v-reveal class="eyebrow">{{ t.more.eyebrow }}</p>
-                <h2 v-reveal="80" class="h2">
-                    {{ t.more.h2Line1 }}<br />{{ t.more.h2Line2 }}
-                </h2>
-            </div>
-
-            <div class="bento">
-                <article
-                    v-for="(it, i) in items"
-                    :key="it.key"
-                    v-reveal="(i % 3) * 90"
-                    class="bento__card"
-                    :class="[`bento__card--${it.span.split(' ')[0]}`, { 'bento__card--dark': it.span.includes('dark') }]"
-                >
-                    <div v-if="it.visual === 'tree'" class="bento__visual" aria-hidden="true">
-                        <p v-for="n in tree" :key="n.name" class="tree__row" :style="{ '--d': n.depth }">
-                            <svg v-if="n.dir" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
-                            </svg>
-                            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                                <rect x="3" y="5" width="18" height="14" rx="2.4" /><path d="M10 9.5l5 2.5-5 2.5z" />
-                            </svg>
-                            <span>{{ n.name }}</span>
-                        </p>
+    <section id="more" v-reveal>
+        <small>08　/　{{ t.more.eyebrow }}</small>
+        <h2>{{ t.more.handbook }}</h2>
+        <div class="chapters">
+            <div v-for="(group, g) in groups" :key="g">
+                <h3>{{ g ? t.more.output : t.more.sources }}</h3>
+                <article v-for="i in group" :key="i">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons[i]" /></svg>
+                    <div>
+                        <h4>{{ t.more.items[i].title }}</h4>
+                        <p>{{ t.more.items[i].desc }}</p>
                     </div>
-
-                    <div v-else-if="it.visual === 'live'" class="bento__visual bento__visual--live" aria-hidden="true">
-                        <span class="live__dot"></span>
-                        <span class="live__label">LIVE</span>
-                        <span class="live__channel">{{ t.more.liveChannel }}</span>
-                        <span class="live__bars">
-                            <i v-for="n in 5" :key="n" :style="{ '--i': n }"></i>
-                        </span>
-                    </div>
-
-                    <div v-else-if="it.visual === 'spec'" class="bento__visual bento__visual--spec" aria-hidden="true">
-                        <p v-for="s in specs" :key="s.k" class="spec__row">
-                            <span class="spec__k">{{ s.k }}</span>
-                            <span class="spec__v">{{ s.v }}</span>
-                        </p>
-                    </div>
-
-                    <h3 class="bento__title">{{ it.title }}</h3>
-                    <p class="bento__desc">{{ it.desc }}</p>
                 </article>
             </div>
         </div>
     </section>
 </template>
-
-<style scoped>
-.more {
-    padding: clamp(72px, 11vw, 140px) 0;
-    background: var(--bg);
-}
-
-.more__head {
-    text-align: center;
-}
-
-.bento {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 18px;
-}
-
-.bento__card {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 26px 26px 28px;
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    border: 1px solid var(--hairline);
-    box-shadow: var(--shadow-sm);
-    overflow: hidden;
-    transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease);
-}
-
-.bento__card.is-revealed:hover {
-    transform: translateY(-4px);
-    box-shadow: var(--shadow-md);
-}
-
-.bento__card--span3 {
-    grid-column: span 3;
-}
-
-.bento__card--span2 {
-    grid-column: span 2;
-}
-
-.bento__card--dark {
-    background: linear-gradient(160deg, #14141C 0%, #0B0B12 100%);
-    border-color: rgba(255, 255, 255, 0.1);
-    color: #F5F5F7;
-}
-
-.bento__card--dark .bento__desc {
-    color: #A1A1A6;
-}
-
-.bento__title {
-    font-size: 17.5px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
-}
-
-.bento__desc {
-    font-size: 14px;
-    line-height: 1.68;
-    color: var(--ink-muted);
-}
-
-/* ---------- visuals ---------- */
-
-.bento__visual {
-    margin-bottom: 8px;
-}
-
-.tree__row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 0;
-    margin-left: calc(var(--d) * 18px);
-    font-size: 12.5px;
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    color: var(--ink-soft);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.tree__row svg {
-    width: 15px;
-    height: 15px;
-    flex-shrink: 0;
-    color: var(--brand);
-    opacity: 0.8;
-}
-
-.bento__visual--live {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 14px 16px;
-    border-radius: var(--radius-md);
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-}
-
-.live__dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #FF453A;
-    animation: live-pulse 1.6s var(--ease) infinite;
-}
-
-@keyframes live-pulse {
-    0%,
-    100% {
-        box-shadow: 0 0 0 0 rgba(255, 69, 58, 0.5);
-    }
-    55% {
-        box-shadow: 0 0 0 7px rgba(255, 69, 58, 0);
-    }
-}
-
-.live__label {
-    font-size: 11.5px;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    color: #FF6961;
-}
-
-.live__channel {
-    font-size: 12.5px;
-    color: #A1A1A6;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.live__bars {
-    margin-left: auto;
-    display: flex;
-    align-items: flex-end;
-    gap: 3px;
-    height: 16px;
-}
-
-.live__bars i {
-    width: 3px;
-    border-radius: 2px;
-    background: #6CB2FF;
-    animation: eq 1.1s var(--ease) infinite alternate;
-    animation-delay: calc(var(--i) * 0.12s);
-    height: 40%;
-}
-
-@keyframes eq {
-    from {
-        height: 25%;
-    }
-    to {
-        height: 100%;
-    }
-}
-
-.bento__visual--spec {
-    display: grid;
-    gap: 7px;
-    padding: 14px 16px;
-    border-radius: var(--radius-md);
-    background: var(--field);
-    border: 1px solid var(--hairline);
-}
-
-.spec__row {
-    display: flex;
-    gap: 12px;
-    font-size: 11.5px;
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-}
-
-.spec__k {
-    color: var(--brand);
-    font-weight: 700;
-    min-width: 46px;
-}
-
-.spec__v {
-    color: var(--ink-soft);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-@media (max-width: 980px) {
-    .bento {
-        grid-template-columns: repeat(4, 1fr);
-    }
-
-    .bento__card--span3 {
-        grid-column: span 4;
-    }
-
-    .bento__card--span2 {
-        grid-column: span 2;
-    }
-}
-
-@media (max-width: 620px) {
-    .bento {
-        grid-template-columns: 1fr;
-    }
-
-    .bento__card--span3,
-    .bento__card--span2 {
-        grid-column: span 1;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .live__dot,
-    .live__bars i {
-        animation: none;
-    }
-
-    .bento__card.is-revealed:hover {
-        transform: none;
-    }
-}
-</style>

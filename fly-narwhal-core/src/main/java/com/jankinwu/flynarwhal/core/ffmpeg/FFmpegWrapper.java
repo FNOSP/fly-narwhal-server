@@ -7,10 +7,10 @@ import com.jankinwu.flynarwhal.core.data.SpriteSheetResult;
 import com.jankinwu.flynarwhal.core.data.TimeRange;
 import lombok.extern.slf4j.Slf4j;
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
@@ -178,83 +180,39 @@ public class FFmpegWrapper {
         return !hwAccelDisabled && !args.isEmpty();
     }
 
+    /** Transient probe failures throw and are deliberately never memoized. */
     public static boolean isFfmpegAvailable() {
-        Boolean cached = FFMPEG_AVAILABLE;
-        if (cached != null) {
-            return cached;
-        }
         synchronized (CAPABILITY_LOCK) {
-            cached = FFMPEG_AVAILABLE;
-            if (cached != null) {
-                return cached;
+            if (FFMPEG_AVAILABLE == null) {
+                FFMPEG_AVAILABLE = FFmpegCapabilityProbe.check(
+                        List.of(FFMPEG_PATH, "-version"), "ffmpeg version ", null,
+                        TimeUnit.SECONDS.toMillis(SmartSkipConfig.PROBE_TIMEOUT_SECONDS));
             }
-            boolean available;
-            try {
-                Process process = new ProcessBuilder(FFMPEG_PATH, "-version")
-                    .redirectErrorStream(true)
-                    .start();
-                process.waitFor();
-                available = process.exitValue() == 0;
-            } catch (Exception e) {
-                available = false;
-            }
-            FFMPEG_AVAILABLE = available;
-            return available;
+            return FFMPEG_AVAILABLE;
         }
     }
 
     public static boolean isChromaprintMuxerAvailable() {
-        Boolean cached = CHROMAPRINT_MUXER_AVAILABLE;
-        if (cached != null) {
-            return cached;
-        }
         synchronized (CAPABILITY_LOCK) {
-            cached = CHROMAPRINT_MUXER_AVAILABLE;
-            if (cached != null) {
-                return cached;
+            if (CHROMAPRINT_MUXER_AVAILABLE == null) {
+                CHROMAPRINT_MUXER_AVAILABLE = isFfmpegAvailable() && FFmpegCapabilityProbe.check(
+                        List.of(FFMPEG_PATH, "-hide_banner", "-h", "muxer=chromaprint"),
+                        "Muxer chromaprint", "Unknown format 'chromaprint'",
+                        TimeUnit.SECONDS.toMillis(SmartSkipConfig.PROBE_TIMEOUT_SECONDS));
             }
-            boolean available;
-            if (!isFfmpegAvailable()) {
-                available = false;
-            } else {
-                try {
-                    Process process = new ProcessBuilder(FFMPEG_PATH, "-hide_banner", "-h", "muxer=chromaprint")
-                        .redirectErrorStream(true)
-                        .start();
-                    process.waitFor();
-                    available = process.exitValue() == 0;
-                } catch (Exception e) {
-                    available = false;
-                }
-            }
-            CHROMAPRINT_MUXER_AVAILABLE = available;
-            return available;
+            return CHROMAPRINT_MUXER_AVAILABLE;
         }
     }
 
     public static boolean isSilencedetectFilterAvailable() {
-        Boolean cached = SILENCEDETECT_FILTER_AVAILABLE;
-        if (cached != null) {
-            return cached;
-        }
         synchronized (CAPABILITY_LOCK) {
-            cached = SILENCEDETECT_FILTER_AVAILABLE;
-            if (cached != null) {
-                return cached;
+            if (SILENCEDETECT_FILTER_AVAILABLE == null) {
+                SILENCEDETECT_FILTER_AVAILABLE = isFfmpegAvailable() && FFmpegCapabilityProbe.check(
+                        List.of(FFMPEG_PATH, "-hide_banner", "-h", "filter=silencedetect"),
+                        "Filter silencedetect", "Unknown filter 'silencedetect'",
+                        TimeUnit.SECONDS.toMillis(SmartSkipConfig.PROBE_TIMEOUT_SECONDS));
             }
-            boolean available = false;
-            if (isFfmpegAvailable()) {
-                try {
-                    Process process = new ProcessBuilder(FFMPEG_PATH, "-hide_banner", "-h", "filter=silencedetect")
-                        .redirectErrorStream(true)
-                        .start();
-                    available = process.waitFor(5, TimeUnit.SECONDS) && process.exitValue() == 0;
-                } catch (Exception e) {
-                    available = false;
-                }
-            }
-            SILENCEDETECT_FILTER_AVAILABLE = available;
-            return available;
+            return SILENCEDETECT_FILTER_AVAILABLE;
         }
     }
 
@@ -297,7 +255,10 @@ public class FFmpegWrapper {
 
         // Fingerprints are audio-only (-vn), so hardware video decode never applies.
         int[] fingerprint = fingerprintOnce(path, start, duration);
-        return fingerprint == null ? new int[0] : fingerprint;
+        if (fingerprint == null) {
+            throw new IOException("FFmpeg fingerprint extraction failed: " + path);
+        }
+        return fingerprint;
     }
 
     /** Returns null when ffmpeg itself failed. */
@@ -329,57 +290,52 @@ public class FFmpegWrapper {
 
         log.debug("Running command: {}", String.join(" ", command));
 
-        ProcessBuilder pb = new ProcessBuilder("bash", "-c", buildShellCommand(command));
-        Process process = pb.start();
+        Process process = new ProcessBuilder("bash", "-c", "exec " + buildShellCommand(command)).start();
+        return readFingerprint(process, path);
+    }
 
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        StringBuilder stderr = new StringBuilder();
-
-        Thread stderrThread = new Thread(() -> {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getErrorStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (stderr.length() < STDERR_MAX_CHARS) {
-                        int remaining = STDERR_MAX_CHARS - stderr.length();
-                        if (line.length() <= remaining) {
-                            stderr.append(line).append('\n');
-                        } else {
-                            stderr.append(line, 0, remaining);
-                            break;
-                        }
-                    } else {
-                        break;
-                    }
-                }
-            } catch (IOException e) {
+    int[] readFingerprint(Process process, String path) throws IOException, InterruptedException {
+        FutureTask<byte[]> stdout = new FutureTask<>(() -> {
+            try (InputStream stream = process.getInputStream()) {
+                return stream.readAllBytes();
             }
         });
-        stderrThread.start();
-
-        try (InputStream is = process.getInputStream()) {
-            byte[] data = new byte[4096];
-            int nRead;
-            while ((nRead = is.read(data, 0, data.length)) != -1) {
-                buffer.write(data, 0, nRead);
+        FutureTask<String> stderr = new FutureTask<>(() -> {
+            try (InputStream stream = process.getErrorStream()) {
+                byte[] prefix = stream.readNBytes(STDERR_MAX_CHARS);
+                // Keep draining after the diagnostic limit so FFmpeg can still exit.
+                stream.transferTo(OutputStream.nullOutputStream());
+                return new String(prefix, StandardCharsets.UTF_8).trim();
             }
-        }
+        });
 
-        boolean finished = awaitProcess(process, scanTimeoutSeconds, "getFingerprint", path);
-        stderrThread.join(2000);
-
-        if (!finished || process.exitValue() != 0) {
-            String stderrText = stderr.toString().trim();
-            if (!stderrText.isEmpty()) {
-                log.error("FFmpeg exited with code {}. stderr: {}", process.exitValue(), stderrText);
-            } else {
-                log.error("FFmpeg exited with code {}", process.exitValue());
+        byte[] rawBytes;
+        try {
+            Thread.ofPlatform().daemon().name("ffmpeg-fingerprint-stdout").start(stdout);
+            Thread.ofPlatform().daemon().name("ffmpeg-fingerprint-stderr").start(stderr);
+            if (!awaitProcess(process, scanTimeoutSeconds, "getFingerprint", path)) {
+                return null;
             }
-            return null;
-        }
-
-        byte[] rawBytes = buffer.toByteArray();
-        if (rawBytes.length == 0) {
-            return new int[0];
+            int exitCode = process.exitValue();
+            if (exitCode != 0) {
+                String stderrText = stderr.get();
+                if (stderrText.isEmpty()) {
+                    log.error("FFmpeg exited with code {}", exitCode);
+                } else {
+                    log.error("FFmpeg exited with code {}. stderr: {}", exitCode, stderrText);
+                }
+                return null;
+            }
+            rawBytes = stdout.get();
+            stderr.get();
+        } catch (ExecutionException e) {
+            throw new IOException("Failed reading FFmpeg fingerprint output", e.getCause());
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
+            stdout.cancel(true);
+            stderr.cancel(true);
         }
 
         // Chromaprint raw format is 32-bit integers, Little Endian
@@ -418,7 +374,10 @@ public class FFmpegWrapper {
             log.warn("Hardware-accelerated black-frame scan failed for {}; retrying in software decode", path);
             frames = detectBlackFramesOnce(path, range, minimumPercentage, threshold, amount, keyframesOnly, List.of());
         }
-        return frames == null ? List.of() : frames;
+        if (frames == null) {
+            throw new IOException("FFmpeg black-frame scan failed: " + path);
+        }
+        return frames;
     }
 
     /** Returns null when ffmpeg itself failed (so the caller can retry in software). */
@@ -1009,7 +968,11 @@ public class FFmpegWrapper {
      * 0 or less waits indefinitely (upstream ScanTimeoutSeconds semantics).
      */
     private boolean awaitProcess(Process process, int timeoutSeconds, String operation, String path) throws InterruptedException {
-        boolean finished = timeoutSeconds <= 0 || process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+        if (timeoutSeconds <= 0) {
+            process.waitFor();
+            return true;
+        }
+        boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
         if (!finished) {
             log.error("FFmpeg {} timed out after {}s for {}, killing process; consider raising the scan timeout setting (scanTimeoutSeconds)",
                     operation, timeoutSeconds, path);

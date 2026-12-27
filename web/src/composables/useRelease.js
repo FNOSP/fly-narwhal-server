@@ -1,9 +1,16 @@
 import { computed, onMounted, ref } from 'vue'
 import { cachedFetch, write } from '../lib/cachedJsonStore'
+import {
+    DEFAULT_PROXY,
+    DIRECT_PROXY,
+    PROXY_STORAGE_KEY,
+    isDirectProxy,
+    migrateRetiredProxy,
+    normalizeProxyUrl,
+} from '../lib/downloadProxy'
 import { useI18n, format } from './useI18n'
 
 const REPO = 'FNOSP/FlyNarwhal'
-const MIRROR_PREFIX = 'https://ghfast.top/'
 
 // GitHub 的未认证限额是 60 次/小时且按出口 IP 计数，同一出口下的所有访客
 // 共用这份配额。缓存 20 分钟把「每次刷新一次请求」压到「每浏览器 20 分钟
@@ -85,7 +92,8 @@ function buildRow(asset, fmtKey, t) {
         name: labels.name,
         desc: labels.desc,
         primary: !!f.primary,
-        url: MIRROR_PREFIX + asset.browser_download_url,
+        // 官方链接保留在数据里，代理前缀由当前所选代理在渲染前拼上。
+        officialUrl: asset.browser_download_url,
         file: asset.name,
     }
 }
@@ -132,6 +140,44 @@ const error = ref(false)
 const lastAssets = ref([])
 const fallbackApplied = ref(false)
 
+// 当前生效的下载代理前缀。与版本状态一样是模块级单例：下载区和
+// 改选代理的控件可能来自不同导入路径，必须共享同一份 ref。空串 = 直连
+// GitHub，不走代理。
+function readStoredProxy() {
+    try {
+        const stored = localStorage.getItem(PROXY_STORAGE_KEY)
+        if (stored === null) return DEFAULT_PROXY
+        if (isDirectProxy(stored)) return DIRECT_PROXY
+        const normalized = normalizeProxyUrl(stored)
+        if (!normalized) return DEFAULT_PROXY
+        // 老访客存的失效代理（如 ghfast.top）自动迁移到默认预设并回写。
+        const migrated = migrateRetiredProxy(normalized)
+        if (migrated !== normalized) {
+            localStorage.setItem(PROXY_STORAGE_KEY, migrated)
+        }
+        return migrated
+    } catch {
+        // localStorage 不可用（隐私模式等）——退回默认代理。
+        return DEFAULT_PROXY
+    }
+}
+
+const proxyPrefix = ref(readStoredProxy())
+
+function setProxyPrefix(value) {
+    const normalized = isDirectProxy(value)
+        ? DIRECT_PROXY
+        : migrateRetiredProxy(normalizeProxyUrl(value))
+    if (normalized === null) return false
+    proxyPrefix.value = normalized
+    try {
+        localStorage.setItem(PROXY_STORAGE_KEY, normalized)
+    } catch {
+        // 写失败不阻断下载，只是刷新后回到默认代理。
+    }
+    return true
+}
+
 const { t, intlLocale } = useI18n()
 
 const platformGroups = computed(() => {
@@ -148,7 +194,7 @@ const platformGroups = computed(() => {
                             name: t.value.release.gotoDownloadPage,
                             desc: t.value.release.gotoDownloadPageDesc,
                             primary: true,
-                            url: RELEASES_PAGE,
+                            officialUrl: RELEASES_PAGE,
                             file: '',
                         },
                     ],
@@ -229,7 +275,20 @@ async function refresh() {
 export function useRelease() {
     onMounted(load)
 
-    return { loading, tag, releaseUrl, error, platformGroups, versionLabel, publishedLabel, osRules: OS_RULES, load, refresh }
+    return {
+        loading,
+        tag,
+        releaseUrl,
+        error,
+        platformGroups,
+        versionLabel,
+        publishedLabel,
+        osRules: OS_RULES,
+        load,
+        refresh,
+        proxyPrefix,
+        setProxyPrefix,
+    }
 }
 
 /** Every platform falls back to a single link to the releases page. */

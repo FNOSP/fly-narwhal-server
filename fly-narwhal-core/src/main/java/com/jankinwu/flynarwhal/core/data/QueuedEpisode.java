@@ -43,6 +43,13 @@ public class QueuedEpisode {
     // Temporary storage for results
     private Segment introSegment;
     private Segment creditsSegment;
+    /** Ordered independent credits runs; the legacy singular field is the final run only. */
+    @Builder.Default
+    private List<Segment> creditsSegments = new ArrayList<>();
+    /** Explicit per-season opt-in; post-credits story is never assumed to be a preview by default. */
+    private boolean derivePreviewFromCredits;
+    /** Majority-voted credits end, reserved for an opted-in post-credits preview. */
+    private Double creditsPreviewBoundary;
     private Segment recapSegment;
     private Segment previewSegment;
 
@@ -72,6 +79,20 @@ public class QueuedEpisode {
      * (upstream #977). Null when the file could not be stat'ed.
      */
     private Long fileMtime;
+
+    /** In-memory identity for this pass; never written before the result is complete. */
+    private MediaFileVersion fileVersion;
+
+    /** Replaces every credits run and exposes the final run to legacy single-range clients. */
+    public void setCreditsSegments(List<Segment> segments) {
+        creditsSegments = segments == null ? new ArrayList<>() : new ArrayList<>(segments);
+        creditsSegment = creditsSegments.isEmpty() ? null : creditsSegments.get(creditsSegments.size() - 1);
+    }
+
+    /** Single-result producers replace, rather than append to, the credits runs. */
+    public void setCreditsSegment(Segment segment) {
+        setCreditsSegments(segment == null ? List.of() : List.of(segment));
+    }
 
     // ---- Per-mode accessors used by generic analyzers ----
 
@@ -110,7 +131,7 @@ public class QueuedEpisode {
     public void setSegment(AnalysisMode mode, Segment segment) {
         switch (mode) {
             case INTRODUCTION: introSegment = segment; break;
-            case CREDITS: creditsSegment = segment; break;
+            case CREDITS: setCreditsSegment(segment); break;
             case RECAP: recapSegment = segment; break;
             case PREVIEW: previewSegment = segment; break;
             case COMMERCIAL: setCommercialSegment(segment); break;

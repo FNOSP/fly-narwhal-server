@@ -1,0 +1,12 @@
+// Run with: ./gradlew -I tooling/smart-skip-validation/copy-runtime.gradle :fly-narwhal-core:copyValidationRuntime
+// This init script does not modify the project's build files.
+gradle.projectsEvaluated {
+    def core = gradle.rootProject.project(':fly-narwhal-core')
+    core.tasks.register('copyValidationRuntime', Copy) {
+        dependsOn core.tasks.named('jar')
+        from core.tasks.named('jar')
+        from core.configurations.runtimeClasspath
+        into gradle.rootProject.layout.projectDirectory.dir('tooling/smart-skip-validation/lib')
+        duplicatesStrategy = DuplicatesStrategy.FAIL
+    }
+}

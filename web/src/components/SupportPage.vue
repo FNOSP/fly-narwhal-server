@@ -13,31 +13,31 @@ const ISSUES_URL = `${CLIENT_REPO}/issues`
 </script>
 
 <template>
-    <div class="supage">
-        <header class="supage__bar shell">
-            <a class="supage__back" href="#top">
+    <div class="supage subpage">
+        <header class="subpage__bar shell">
+            <a class="subpage__back" href="#top">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M19 12H5M11 18l-6-6 6-6" />
                 </svg>
                 {{ t.support.backHome }}
             </a>
-            <div class="supage__actions">
-                <span class="supage__crumb">{{ t.support.crumb }}</span>
+            <div class="subpage__actions">
+                <span class="subpage__crumb">{{ t.support.crumb }}</span>
                 <LocaleToggle />
                 <ThemeToggle />
             </div>
         </header>
 
-        <main class="shell supage__main">
-            <div class="supage__head" v-reveal>
+        <main class="shell subpage__main">
+            <div class="subpage__head">
                 <p class="eyebrow">{{ t.support.eyebrow }}</p>
-                <h1 class="supage__title">{{ t.support.title }}</h1>
-                <p class="supage__lede">{{ t.support.lede }}</p>
+                <h1 class="subpage__title">{{ t.support.title }}</h1>
+                <p class="subpage__lede">{{ t.support.lede }}</p>
             </div>
 
             <div class="supage__cards">
                 <!-- Star card -->
-                <section class="supage__card supage__card--star" v-reveal="60">
+                <section class="supage__card supage__card--star">
                     <div class="supage__card-head">
                         <span class="supage__icon-badge supage__icon-badge--star" aria-hidden="true">
                             <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
@@ -64,7 +64,7 @@ const ISSUES_URL = `${CLIENT_REPO}/issues`
                 </section>
 
                 <!-- Donate card -->
-                <section class="supage__card supage__card--donate" v-reveal="120">
+                <section class="supage__card supage__card--donate">
                     <div class="supage__card-head">
                         <span class="supage__icon-badge supage__icon-badge--donate" aria-hidden="true">
                             <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -91,20 +91,19 @@ const ISSUES_URL = `${CLIENT_REPO}/issues`
                         <li v-for="(step, i) in t.support.donateSteps" :key="i">{{ step }}</li>
                     </ol>
                 </section>
+                <aside class="supage__issues">
+                    <div class="supage__issues-text">
+                        <h3 class="supage__issues-title">{{ t.support.issuesTitle }}</h3>
+                        <p class="supage__issues-desc">{{ t.support.issuesDesc }}</p>
+                    </div>
+                    <a class="btn btn-ghost supage__issues-cta" :href="ISSUES_URL" target="_blank" rel="noopener noreferrer">
+                        {{ t.support.issuesCta }}
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M7 17L17 7M9 7h8v8" />
+                        </svg>
+                    </a>
+                </aside>
             </div>
-
-            <aside class="supage__issues" v-reveal="60">
-                <div class="supage__issues-text">
-                    <h3 class="supage__issues-title">{{ t.support.issuesTitle }}</h3>
-                    <p class="supage__issues-desc">{{ t.support.issuesDesc }}</p>
-                </div>
-                <a class="btn btn-ghost supage__issues-cta" :href="ISSUES_URL" target="_blank" rel="noopener noreferrer">
-                    {{ t.support.issuesCta }}
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M7 17L17 7M9 7h8v8" />
-                    </svg>
-                </a>
-            </aside>
 
             <p class="supage__closing">{{ t.support.closingNote }}</p>
 
@@ -121,79 +120,7 @@ const ISSUES_URL = `${CLIENT_REPO}/issues`
 </template>
 
 <style scoped>
-.supage {
-    min-height: 100svh;
-    background: var(--bg);
-}
 
-/* ---------- top bar (mirrors CreditsPage/GuidePage chrome) ---------- */
-
-.supage__bar {
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    height: var(--nav-h);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--chrome-glass);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    border-bottom: 1px solid var(--hairline);
-}
-
-.supage__actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.supage__back {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink-soft);
-    transition: color 0.2s var(--ease);
-}
-
-.supage__back:hover {
-    color: var(--brand);
-}
-
-.supage__crumb {
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--ink-muted);
-}
-
-/* ---------- head ---------- */
-
-.supage__main {
-    padding: clamp(56px, 8vw, 96px) 24px clamp(60px, 8vw, 96px);
-}
-
-.supage__head {
-    text-align: center;
-    max-width: 660px;
-    margin: 0 auto clamp(44px, 6vw, 72px);
-}
-
-.supage__title {
-    font-size: clamp(30px, 4.6vw, 52px);
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.14;
-}
-
-.supage__lede {
-    margin-top: 16px;
-    font-size: clamp(15px, 1.6vw, 18px);
-    line-height: 1.7;
-    color: var(--ink-muted);
-}
 
 /* ---------- cards ---------- */
 
@@ -246,7 +173,7 @@ html[data-theme='dark'] .supage__card--donate {
 
 .supage__icon-badge--star {
     background: var(--brand-tint);
-    color: var(--brand-deep);
+    color: var(--accent);
 }
 
 .supage__icon-badge--donate {
@@ -272,8 +199,6 @@ html[data-theme='dark'] .supage__icon-badge--donate {
     color: var(--ink-muted);
 }
 
-/* Star card: the CTA and repo links sit at the bottom so both cards' actions
-   land on roughly the same baseline despite different body lengths. */
 .supage__cta {
     margin-top: 24px;
     align-self: flex-start;
@@ -301,7 +226,7 @@ html[data-theme='dark'] .supage__icon-badge--donate {
 }
 
 .supage__repo-links a:hover {
-    color: var(--brand);
+    color: var(--accent);
 }
 
 .supage__repo-links span {
@@ -389,7 +314,7 @@ html[data-theme='dark'] .supage__steps li::before {
 
 .supage__issues {
     max-width: 980px;
-    margin: 22px auto 0;
+    margin: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -434,10 +359,21 @@ html[data-theme='dark'] .supage__steps li::before {
 
 /* ---------- responsive ---------- */
 
+@media (min-width: 861px) {
+    .supage__card--donate {
+        grid-area: 1 / 2 / 3;
+    }
+    .supage__issues {
+        height: 100%;
+        flex-wrap: wrap;
+        gap: 14px;
+        border-style: solid;
+    }
+}
+
 @media (max-width: 860px) {
     .supage__cards {
-        grid-template-columns: 1fr;
-        max-width: 480px;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .supage__card-note {
@@ -471,7 +407,6 @@ html[data-theme='dark'] .supage__steps li::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .supage__back,
     .supage__repo-links a {
         transition: none;
     }

@@ -1,0 +1,9 @@
+/lib/
+*.class
+*-results*.json
+nas-results*.json
+nas-manifest.json
+nas-preview-optin-manifest.json
+/visual-evidence-*/
+*.jpg
+*.log

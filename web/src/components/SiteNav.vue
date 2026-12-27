@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import ThemeToggle from './ThemeToggle.vue'
 import LocaleToggle from './LocaleToggle.vue'
+import wordmarkSvg from '../assets/FlyNarwhal-wordmark.svg?raw'
 import logoSvg from '../assets/FNarwhal_login.svg?raw'
 import { useI18n } from '../composables/useI18n'
 
@@ -93,9 +94,10 @@ onBeforeUnmount(() => {
     <header class="nav" :class="{ 'nav--solid': solid }">
         <div class="nav__inner shell">
             <a class="nav__brand" href="#top" :aria-label="t.nav.homeAria">
-                <!-- Inlined so the wordmark paths can follow --logo-ink while
-                     the whale icon keeps its original colors in both themes. -->
-                <div class="nav__logo" role="img" :aria-label="t.nav.logoAria" v-html="logoSvg"></div>
+                <div class="nav__logo" role="img" :aria-label="t.nav.logoAria">
+                    <span :class="{ 'nav__symbol': t.nav.textWordmark }" v-html="logoSvg"></span>
+                    <span v-if="t.nav.textWordmark" class="nav__wordmark" v-html="wordmarkSvg"></span>
+                </div>
             </a>
 
             <nav class="nav__links" :aria-label="t.nav.linksAria">
@@ -189,22 +191,33 @@ onBeforeUnmount(() => {
     flex-shrink: 0;
 }
 
-/* Only the wordmark flips (--logo-ink via currentColor-style var on the
-   inlined SVG's paths); the whale icon stays colored in dark mode. The svg
-   comes through v-html, so :deep() is needed for sizing. */
 .nav__logo {
-    --logo-ink: #4A5568;
-    display: block;
+    --logo-ink: var(--ink);
+    --logo-accent: var(--accent);
+    --logo-height: 30px;
+    display: flex;
+    align-items: center;
 }
 
-html[data-theme='dark'] .nav__logo {
-    --logo-ink: #F5F5F7;
+/* The first 107 of the artwork's 393 units contain the whale. */
+.nav__symbol {
+    width: calc(var(--logo-height) * 107 / 108);
+    overflow: hidden;
+}
+
+.nav__wordmark {
+    color: var(--logo-ink);
+    margin-left: calc(var(--logo-height) * 0.15);
+    --wordmark-height: calc(var(--logo-height) * 0.61);
+    /* The y descender puts the ink center above the SVG box center. */
+    transform: translateY(7.8%);
 }
 
 .nav__logo :deep(svg) {
     display: block;
-    height: 30px;
+    height: var(--wordmark-height, var(--logo-height));
     width: auto;
+    max-width: none;
 }
 
 .nav__links {
@@ -388,8 +401,8 @@ html[data-theme='dark'] .nav__logo {
 }
 
 @media (max-width: 520px) {
-    .nav__logo :deep(svg) {
-        height: 24px;
+    .nav__logo {
+        --logo-height: 24px;
     }
 
     /* The hero right below already carries both CTAs at full width, so the
@@ -408,6 +421,12 @@ html[data-theme='dark'] .nav__logo {
        this breakpoint's smaller flex gap. */
     .nav__menu {
         margin-left: -2px;
+    }
+}
+
+@media (max-width: 370px) {
+    .nav__menu-panel {
+        left: -40px;
     }
 }
 </style>

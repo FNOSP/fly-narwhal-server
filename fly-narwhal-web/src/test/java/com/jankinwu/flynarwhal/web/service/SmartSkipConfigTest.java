@@ -62,6 +62,8 @@ class SmartSkipConfigTest {
                 .maximumIntroDuration(90)
                 .maximumTimeSkip(4.5)
                 .scanTimeoutSeconds(120)
+                .creditsStartOffset(4)
+                .includeCreditsEndOffsetWhenSnapping(true)
                 .build();
         com.jankinwu.flynarwhal.web.entity.UserSmartSkipConfig entity =
                 com.jankinwu.flynarwhal.web.entity.UserSmartSkipConfig.fromConfig("user-1", config);
@@ -71,6 +73,8 @@ class SmartSkipConfigTest {
         assertEquals(90, roundTripped.getMaximumIntroDuration());
         assertEquals(4.5, roundTripped.getMaximumTimeSkip(), 1e-9);
         assertEquals(120, roundTripped.getScanTimeoutSeconds());
+        assertEquals(4, roundTripped.getCreditsStartOffset());
+        assertTrue(roundTripped.isIncludeCreditsEndOffsetWhenSnapping());
         // untouched fields fall back to defaults
         assertEquals(15, roundTripped.getMinimumIntroDuration());
         assertEquals(450, roundTripped.getMaximumCreditsDuration());
