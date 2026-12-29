@@ -19,6 +19,11 @@ spring:
       mode: never
 
 server:
+  # 默认仅监听 IPv4（0.0.0.0）：Java 对通配地址 0.0.0.0 仍会打开 IPv6 双栈套接字，
+  # 必须同时传 -Djava.net.preferIPv4Stack=true 才真正只监听 IPv4（不暴露 [::]）。
+  # fnOS 包由 cmd/main 按「启用 IPv6 监听」开关传 -Dserver.address 与 preferIPv4Stack；
+  # Docker / 直接运行请参考 Dockerfile、run.sh.example 中的默认参数。
+  address: 0.0.0.0
   port: 5365
   tomcat:
     uri-encoding: UTF-8

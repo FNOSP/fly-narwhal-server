@@ -53,7 +53,8 @@ else
 fi
 
 # 6. 构建代理目标URL
-PROXY_URL="http://localhost:${CGI_PROXY_PORT}${REL_PATH}"
+# 服务端默认只监听 IPv4，这里固定回环 127.0.0.1，避免 localhost 优先解析到 ::1 连不上。
+PROXY_URL="http://127.0.0.1:${CGI_PROXY_PORT}${REL_PATH}"
 # 如果有查询字符串，拼接到URL后
 if [ -n "$URI_QUERY" ] && [ "$URI_QUERY" != "$URI_PATH" ]; then
     PROXY_URL="${PROXY_URL}?${URI_QUERY}"

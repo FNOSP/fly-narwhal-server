@@ -10,5 +10,5 @@ distributor           = 友人A（Jankin-Wu）
 distributor_url       = https://github.com/Jankin-Wu
 desktop_uidir         = ui
 desktop_applaunchname = App.Native.flyNarwhalServer.App
-os_min_version        = 1.1.8
+os_min_version        = 1.1.3100
 changelog             = """<span>1.【弹幕来源】新增 Lanerc、5dm、Animeko、Bahamut 和 Renren 五个弹幕来源，默认在常规来源未返回匹配结果时自动尝试搜索动漫来源，并改进跨季、特别篇和配音版本匹配。</span><br /><span>2.【多段片尾】新增多段片尾保存与返回，保留片尾之间的剧情，并改进片尾识别。</span><br /><span>3.【卸载保留】新增卸载时分别保留数据和日志的选项，默认保留。</span><br /><span>4.【服务端地址】新增在管理页面查看和复制客户端连接地址的功能。</span><br /><span>5.【网页下载】新增 GitHub 下载代理选择，支持预设代理、自定义代理和直连。</span><br /><span>6.【网页界面】更新首页及子页面的视觉主题、导航和移动端布局。</span><br /><span>7.【分析结果保护】修复了 FFmpeg 探测不确定或分析失败时可能覆盖已有识别结果的问题。</span><br /><span>8.【分析稳定性】修复了 FFmpeg 指纹进程退出处理、不同片段偏移相互影响以及分析期间媒体文件变化导致结果不一致的问题。</span>"""

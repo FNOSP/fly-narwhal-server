@@ -43,6 +43,22 @@ read_port() {
     echo "${port:-5365}"
 }
 
+read_bind_address() {
+    # 默认仅监听 IPv4（0.0.0.0），不监听 IPv6 通配 [::]，避免公网 IPv6 直接暴露。
+    # 仅当用户在安装/配置向导中显式开启「启用 IPv6 监听」时，才绑定 ::（双栈）。
+    local ipv6=""
+    if [ -n "${wizard_ipv6_enabled:-}" ]; then
+        ipv6="${wizard_ipv6_enabled}"
+    elif [ -f "${PORT_CONF}" ]; then
+        # server_port.conf 内容含：export CGI_PROXY_IPV6=0|1
+        ipv6="$(sed -n 's/^export CGI_PROXY_IPV6=//p' "${PORT_CONF}" | tail -n 1 | tr -d '[:space:]')"
+    fi
+    case "${ipv6}" in
+        true|1|on|yes|y) echo "::" ;;
+        *) echo "0.0.0.0" ;;
+    esac
+}
+
 read_max_heap() {
     # wizard_max_memory 单位 MB；native 镜像的 -XX:MaxHeapSize 单位是字节
     local mb="${wizard_max_memory:-}"
@@ -84,14 +100,24 @@ start_process() {
     [ -x "${VERIFIER}" ] || chmod +x "${VERIFIER}" 2>/dev/null
     [ -x "${WB_VERIFIER}" ] || chmod +x "${WB_VERIFIER}" 2>/dev/null
 
-    local port max_heap
+    local port max_heap bind_address
     port=$(read_port)
     max_heap=$(read_max_heap)
+    bind_address=$(read_bind_address)
+
+    # Java 对通配地址 0.0.0.0 仍会打开 IPv6 双栈套接字（[::]）；只有 preferIPv4Stack
+    # 才能让 0.0.0.0 真正只监听 IPv4。开启 IPv6 开关时用 :: 双栈，不加该参数。
+    local bind_opts
+    if [ "${bind_address}" = "::" ]; then
+        bind_opts=(-Dserver.address=::)
+    else
+        bind_opts=(-Dserver.address="${bind_address}" -Djava.net.preferIPv4Stack=true)
+    fi
 
     mkdir -p "${PKGVAR}" "${APP_HOME}/shares/logs" "${APP_HOME}/shares/data"
     : >> "${STDOUT_LOG}"
 
-    log_msg "Starting native server: port=${port} max_heap=${max_heap}"
+    log_msg "Starting native server: port=${port} max_heap=${max_heap} bind_address=${bind_address}"
 
     # 统一网关管理入口：socket 放在 target 目录（网关按 gatewaySocket 文件名寻址）。
     # 公开前缀按 appname 将点号替换为连字符，并与 ui/config 的 gatewayPrefix 保持一致；
@@ -110,6 +136,7 @@ start_process() {
             -Dfly-narwhal.external-wb.bin="${WB_VERIFIER}" \
             -Dfly-narwhal.gateway.socket-path="${gateway_sock}" \
             -Dfly-narwhal.gateway.path-prefix="/app/App-Native-flyNarwhalServer" \
+            "${bind_opts[@]}" \
             --server.port="${port}" \
             >> "${STDOUT_LOG}" 2>&1 < /dev/null &
         echo $! > "${PID_FILE}"

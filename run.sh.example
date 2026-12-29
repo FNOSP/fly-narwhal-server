@@ -23,6 +23,15 @@ export LC_CTYPE=C.UTF-8
 
 PORT="${SERVER_PORT:-5365}"
 
+# 默认仅监听 IPv4（0.0.0.0），不监听 IPv6 通配地址 [::]。Java 只设置 0.0.0.0
+# 仍会打开 IPv6 双栈套接字，必须加 -Djava.net.preferIPv4Stack=true 才真正只监听 IPv4。
+# 如确有 IPv6 访问需要，启动时设置 SERVER_IPV6=true 开启 IPv6 双栈监听（::）。
+if [ "${SERVER_IPV6:-false}" = "true" ]; then
+  NET_OPTS=(--server.address=::)
+else
+  NET_OPTS=(-Djava.net.preferIPv4Stack=true --server.address=0.0.0.0)
+fi
+
 # Pick the newest versioned binary, skipping .bak copies; override with
 # BIN=/path/to/binary for a one-off run.
 if [ -z "${BIN:-}" ]; then
@@ -68,7 +77,7 @@ case "${1:-start}" in
       echo "already running (pid $(cat "$PID_FILE"))"
       exit 0
     fi
-    setsid nohup "$BIN" "${MEM_OPTS[@]}" --server.port="$PORT" >> "$LOG_FILE" 2>&1 < /dev/null &
+    setsid nohup "$BIN" "${MEM_OPTS[@]}" "${NET_OPTS[@]}" --server.port="$PORT" >> "$LOG_FILE" 2>&1 < /dev/null &
     echo $! > "$PID_FILE"
     echo "started pid $! on port $PORT ($BIN)"
     ;;

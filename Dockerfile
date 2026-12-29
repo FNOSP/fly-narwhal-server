@@ -38,4 +38,7 @@ VOLUME /app/data
 #   MaxHeapSize=64MB 堆上限（默认是物理内存的 80%，RSS 会一路涨上去）
 #   MaxHeapFree=8MB  限制 GC 后保留的空闲堆，让 Serial GC 把多余页还给 OS
 #   StackSize=512KB  每线程栈减半（默认 1MB）
-ENTRYPOINT ["/app/fly-narwhal-server", "-XX:MaxHeapSize=67108864", "-XX:MaxHeapFree=8388608", "-XX:StackSize=524288"]
+# 默认仅监听 IPv4（0.0.0.0），不监听 IPv6 通配地址 [::]：preferIPv4Stack 才能让
+# Java 的 0.0.0.0 真正只绑定 IPv4。如确需 IPv6 双栈监听，请覆盖 entrypoint 去掉
+# -Djava.net.preferIPv4Stack=true 并传 --server.address=:: 。
+ENTRYPOINT ["/app/fly-narwhal-server", "-XX:MaxHeapSize=67108864", "-XX:MaxHeapFree=8388608", "-XX:StackSize=524288", "-Djava.net.preferIPv4Stack=true", "--server.address=0.0.0.0"]

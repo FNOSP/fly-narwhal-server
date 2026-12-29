@@ -8,14 +8,25 @@ APPDEST="${TRIM_APPDEST:-/var/apps/${APPNAME}/target}"
 
 CGI_PROXY_CONFIG_FILE="${APPDEST}/ui/server_port.conf"
 CGI_PROXY_PORT="${wizard_server_port:-5365}"
+# 默认关闭 IPv6 监听；仅当向导显式开启「启用 IPv6 监听」时才写 1。
+case "${wizard_ipv6_enabled:-false}" in
+    true|1|on|yes|y) CGI_PROXY_IPV6=1 ;;
+    *) CGI_PROXY_IPV6=0 ;;
+esac
 
 mkdir -p "$(dirname "${CGI_PROXY_CONFIG_FILE}")"
-echo "export CGI_PROXY_PORT=${CGI_PROXY_PORT}" > "${CGI_PROXY_CONFIG_FILE}"
+{
+    echo "export CGI_PROXY_PORT=${CGI_PROXY_PORT}"
+    echo "export CGI_PROXY_IPV6=${CGI_PROXY_IPV6}"
+} > "${CGI_PROXY_CONFIG_FILE}"
 chmod 644 "${CGI_PROXY_CONFIG_FILE}"
 
-if [ -x "${APPDEST}/../cmd/main" ]; then
-    "${APPDEST}/../cmd/main" stop >/dev/null 2>&1
-    "${APPDEST}/../cmd/main" start >/dev/null 2>&1
+# ${APPDEST}/target 是指向 @appcenter 的软链，target/../cmd 会被解析到错误目录，
+# 因此用脚本自身位置推出的 APP_HOME/cmd/main 来重启服务。
+APP_MAIN="${APP_HOME}/cmd/main"
+if [ -x "${APP_MAIN}" ]; then
+    "${APP_MAIN}" stop >/dev/null 2>&1
+    "${APP_MAIN}" start >/dev/null 2>&1
 fi
 
 exit 0

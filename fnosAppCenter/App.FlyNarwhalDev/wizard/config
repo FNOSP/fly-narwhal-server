@@ -31,6 +31,12 @@
             "message": "端口号必须在 1024 到 65535 之间"
           }
         ]
+      },
+      {
+        "type": "switch",
+        "field": "wizard_ipv6_enabled",
+        "label": "启用 IPv6 监听",
+        "helpText": "默认关闭：服务端仅监听 IPv4 内网地址（0.0.0.0）。仅当确实需要从公网通过 IPv6 访问时才开启；开启后服务端将同时监听 IPv6 通配地址。"
       }
     ]
   }

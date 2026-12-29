@@ -40,6 +40,22 @@ read_port() {
     echo "${port:-5367}"
 }
 
+read_bind_address() {
+    # 默认仅监听 IPv4（0.0.0.0），不监听 IPv6 通配 [::]，避免公网 IPv6 直接暴露。
+    # 仅当用户在安装/配置向导中显式开启「启用 IPv6 监听」时，才绑定 ::（双栈）。
+    local ipv6=""
+    if [ -n "${wizard_ipv6_enabled:-}" ]; then
+        ipv6="${wizard_ipv6_enabled}"
+    elif [ -f "${PORT_CONF}" ]; then
+        # server_port.conf 内容含：export CGI_PROXY_IPV6=0|1
+        ipv6="$(sed -n 's/^export CGI_PROXY_IPV6=//p' "${PORT_CONF}" | tail -n 1 | tr -d '[:space:]')"
+    fi
+    case "${ipv6}" in
+        true|1|on|yes|y) echo "::" ;;
+        *) echo "0.0.0.0" ;;
+    esac
+}
+
 read_max_heap() {
     # wizard_max_memory 单位 MB；native 镜像的 -XX:MaxHeapSize 单位是字节
     local mb="${wizard_max_memory:-}"
@@ -79,14 +95,24 @@ start_process() {
         return 1
     fi
 
-    local port max_heap
+    local port max_heap bind_address
     port=$(read_port)
     max_heap=$(read_max_heap)
+    bind_address=$(read_bind_address)
+
+    # Java 对通配地址 0.0.0.0 仍会打开 IPv6 双栈套接字（[::]）；只有 preferIPv4Stack
+    # 才能让 0.0.0.0 真正只监听 IPv4。开启 IPv6 开关时用 :: 双栈，不加该参数。
+    local bind_opts
+    if [ "${bind_address}" = "::" ]; then
+        bind_opts=(-Dserver.address=::)
+    else
+        bind_opts=(-Dserver.address="${bind_address}" -Djava.net.preferIPv4Stack=true)
+    fi
 
     mkdir -p "${PKGVAR}" "${APP_HOME}/shares/logs" "${APP_HOME}/shares/data"
     : >> "${STDOUT_LOG}"
 
-    log_msg "Starting native server: port=${port} max_heap=${max_heap}"
+    log_msg "Starting native server: port=${port} max_heap=${max_heap} bind_address=${bind_address}"
 
     # native 镜像按先找到的那份 profile 文档解析数据目录，构建机上有 HOME/data 时
     # 会落到 ../data（相对 server 目录）；数据目录与 H2 URL 只能在运行期改，
@@ -114,6 +140,7 @@ start_process() {
             -DFN_DB_URL="jdbc:h2:file:${data_dir}/fly-narwhal;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;CACHE_SIZE=8192" \
             -Dfly-narwhal.gateway.socket-path="${gateway_sock}" \
             -Dfly-narwhal.gateway.path-prefix="/app/FlyNarwhalDev" \
+            "${bind_opts[@]}" \
             --server.port="${port}" \
             >> "${STDOUT_LOG}" 2>&1 < /dev/null &
         echo $! > "${PID_FILE}"
