@@ -12,5 +12,7 @@
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.TvSeasonInfoMapper" ] },
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.UserSmartSkipConfigMapper" ] },
   { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.ClientAuthCodeMapper" ] },
-  { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.ClientAccessLogMapper" ] }
+  { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.ClientAccessLogMapper" ] },
+  { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.CreditsSegmentMapper" ] },
+  { "interfaces": [ "com.jankinwu.flynarwhal.web.mapper.SeasonPreviewPolicyMapper" ] }
 ]
