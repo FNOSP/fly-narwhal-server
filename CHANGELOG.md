@@ -16,6 +16,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.2] - 2026-12-30
+
+### Added
+
+- **无**：本次为缺陷修复发布，无新增功能。
+
+### Changed
+
+- **无**：本次为缺陷修复发布，无行为变更。
+
+### Fixed
+
+- **native 动态代理**：修复 GraalVM native 镜像缺少 CreditsSegmentMapper / SeasonPreviewPolicyMapper 动态代理注册，导致 /api/analysis/* 接口返回 500 的问题。
+
 ## [2.2.1] - 2026-12-29
 
 ### Added
